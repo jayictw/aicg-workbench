@@ -47,7 +47,7 @@ class OpenAiAttempt{
    this.withJournal(()=>{this.journal.reserve({operationId,owner:p.owner,environment:this.provider.injected?'engineering-fake':'provider',digest:p.prepared.summary.requestSHA256,plan});this.journal.dispatch(operationId);});
    let r;try{r=await this.provider.submit(p.prepared,p.binding.credentialEpoch,()=>this.validateCurrent(p,config,context));this.change(operationId,{state:'queued',taskId:r.taskId,diagnostics:r,remoteStatus:r.remoteStatus,updatedAt:Date.now()});}
    catch(e){if(this.journal.failed)return {operationId,status:'PERSISTENCE_BLOCKED',taskId:null,result:null,realAPI:'NOT_RUN',automaticRetry:false,diagnostic:'提交事实未可靠保存；保留原记录，禁止重新 POST。'};
-    const definitive=['OPENAI_HTTP','SD_HTTP'].includes(e.code)&&[400,401,403,404,422,429].includes(e.httpStatus);this.change(operationId,{state:definitive?'failed':'submissionUnknown',diagnostics:this.error(e),remoteStatus:null});return this.view(this.journal.query(operationId));}
+    const definitive=['OPENAI_HTTP','SD_HTTP'].includes(e.code)&&([400,401,403,404,422,429].includes(e.httpStatus)||this.providerKind==='CUSTOM'&&e.code==='SD_HTTP'&&e.httpStatus>=500&&e.httpStatus<=599)||this.providerKind==='CUSTOM'&&['SD_OUTPUT_SCHEMA','SD_RESPONSE_INVALID','SD_RESPONSE_LIMIT'].includes(e.code);this.change(operationId,{state:definitive?'failed':'submissionUnknown',diagnostics:this.error(e),remoteStatus:null});return this.view(this.journal.query(operationId));}
    await this.acceptResult(operationId,r);return this.view(this.journal.query(operationId));
   }finally{this.activeTasks.delete(key);}
  }

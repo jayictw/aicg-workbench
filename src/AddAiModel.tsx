@@ -2,23 +2,23 @@ import {ui,useUiLocale,uiDetails,sanitizeUiDetails,uiFeedback} from '../shared/u
 import React,{useEffect,useRef,useState} from 'react';
 type Any=Record<string,any>;
 export function AddAiModel({form,snapshot,patch,save,saving,full,onError}:{form:Any,snapshot:Any,patch:(p:Any)=>void,save:()=>void,saving:boolean,full:()=>void,onError:(e:Any)=>void}){useUiLocale(React);
- const [platform,setPlatform]=useState(''),[variables,setVariables]=useState<Any>({}),[resolved,setResolved]=useState<Any|null>(null),[pending,setPending]=useState(false),serial=useRef(0),[advanced,setAdvanced]=useState(false);
- useEffect(()=>()=>{serial.current++;},[]);
+ const [platform,setPlatform]=useState(''),[variables,setVariables]=useState<Any>({}),[resolved,setResolved]=useState<Any|null>(null),[pending,setPending]=useState(false),serial=useRef(0),discoverSerial=useRef(0),[advanced,setAdvanced]=useState(false);
+ useEffect(()=>()=>{serial.current++;discoverSerial.current++;},[]);
  const [discovering,setDiscovering]=useState(false),[checkpoints,setCheckpoints]=useState<{address:string;titles:string[];error:string}|null>(null);
  const currentCheckpoints=checkpoints?.address===form.baseUrl?checkpoints:null;
  const t=snapshot.platforms.find((t:Any)=>t.id===platform),missing=(t?.required??[]).filter((k:string)=>!variables[k]);
  async function apply(id:string,v:Any,platformChange=false){const token=++serial.current;setPending(true);try{const r=await window.canvasAPI.apiUiTemplate({platformId:id,variables:v,connectionCount:snapshot.config.connections.length+snapshot.localDrafts.length});if(!r.ok)throw r.error;if(token!==serial.current)return;setResolved(r.value);const p=r.value.patch;if(!platformChange){delete p.connectionName;delete p.mediaKind;delete p.templateId;}patch(p);}catch(e:any){if(token===serial.current){setResolved(null);onError(e);}}finally{if(token===serial.current)setPending(false);}}
  async function discoverLocal(){
-  const address=form.baseUrl;setDiscovering(true);setCheckpoints(null);
-  try{const r=await window.canvasAPI.apiUiSdCheckpoints({baseUrl:address});if(!r.ok)throw r.error;setCheckpoints({address,titles:r.value,error:'' });}
-  catch(e:any){setCheckpoints({address,titles:[],error:e.code??'SD_LOCAL_SERVICE_UNAVAILABLE'});}
-  finally{setDiscovering(false);}
+  const token=++discoverSerial.current,address=form.baseUrl;setDiscovering(true);setCheckpoints(null);
+  try{const r=await window.canvasAPI.apiUiSdCheckpoints({baseUrl:address});if(!r.ok)throw r.error;if(token!==discoverSerial.current)return;setCheckpoints({address,titles:r.value,error:''});}
+  catch(e:any){if(token===discoverSerial.current)setCheckpoints({address,titles:[],error:e.code??'SD_LOCAL_SERVICE_UNAVAILABLE'});}
+  finally{if(token===discoverSerial.current)setDiscovering(false);}
  }
- function pick(id:string){serial.current++;setPending(false);setPlatform(id);setVariables({});setResolved(null);if(id)apply(id,{},true);}
+ function pick(id:string){serial.current++;discoverSerial.current++;setPending(false);setDiscovering(false);setCheckpoints(null);setPlatform(id);setVariables({});setResolved(null);if(id)apply(id,{},true);}
  function variable(k:string,v:string){const next={...variables,[k]:v};setVariables(next);apply(platform,next);}
  const input=(label:string,k:string,props:Any={})=><label className="api-field">{ui(label)}<input aria-label={ui(label)} value={form[k]} onChange={e=>patch({[k]:e.target.value,...(k==='wireId'&&platform.startsWith('BP.')?{selectorKind:e.target.value.startsWith('ep-')?'ENDPOINT_ID':'MODEL_ID'}:{})})} maxLength={2048} {...props} placeholder={props.placeholder?ui(props.placeholder):undefined}/></label>;
  const knownModel=t?.modelReferences.find((m:Any)=>m.canonical_model_or_route===form.wireId);
- const wanReady=platform==='A.V'&&Object.values(snapshot.routeCapabilities??{}).some((m:any)=>Object.values(m).some((c:any)=>c.id==='WAN3_'+form.wireId));
+ const wanReady=platform==='A.V'&&(Object.hasOwn(snapshot.wanModels??{},form.wireId)||Object.values(snapshot.routeCapabilities??{}).some((m:any)=>Object.values(m).some((c:any)=>c.id==='WAN3_'+form.wireId)));
  const xaiReady=['X.I','X.V'].includes(platform)&&Object.hasOwn(snapshot.xaiModels??{},form.wireId)&&snapshot.xaiModels[form.wireId].mediaKind===(platform==='X.I'?'IMAGE':'VIDEO');
  const bflReady=platform==='B.'+form.wireId&&t?.path==='/v1/'+form.wireId&&Object.hasOwn(snapshot.bflModels??{},form.wireId)&&snapshot.bflModels[form.wireId].mediaKind===form.mediaKind;
  const minimaxReady=platform.startsWith('M.')&&Object.hasOwn(snapshot.minimaxModels??{},form.wireId)&&snapshot.minimaxModels[form.wireId].mediaKind===form.mediaKind;

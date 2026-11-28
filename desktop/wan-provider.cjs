@@ -64,7 +64,7 @@ async function prepareReferenceVideoMock(config,req,context,savedDefaults={},por
   return freeze({...p,plan,mockOnly:true,summary:summary(plan,req,p,config,cap,media)});
  }catch(e){return {ok:false,code:e.code??'WAN_VIDEO_INPUT'};}
 }
-function outputURL(value,region){const u=new URL(mediaURL(value));if(region!=='cn-beijing'||u.hostname!=='dashscope-result-bj.oss-cn-beijing.aliyuncs.com')fail('WAN_OUTPUT_SOURCE_UNKNOWN');return u.href;}
+function outputURL(value,region){const u=new URL(mediaURL(value));if(!regions.includes(region))fail('WAN_OUTPUT_SOURCE_UNKNOWN');const allowed=region==='cn-beijing'?u.hostname==='dashscope-result-bj.oss-cn-beijing.aliyuncs.com':new RegExp('^dashscope-result-[a-z0-9]{1,16}\\.oss-'+region+'\\.aliyuncs\\.com$').test(u.hostname);if(!allowed)fail('WAN_OUTPUT_SOURCE_UNKNOWN');return u.href;}
 function resultFile(root,result){
  if(!path.isAbsolute(root)||result?.verified!==true||result.mime!=='video/mp4'||! /^[a-f0-9]{64}\.[a-f0-9]{64}\.mp4$/.test(result.filename)||! /^[a-f0-9]{64}$/.test(result.sha256))fail('WAN_RESULT_SCOPE');
  for(let p=path.resolve(root);;p=path.dirname(p)){if(fs.existsSync(p)&&fs.lstatSync(p).isSymbolicLink())fail('WAN_RESULT_SCOPE');if(path.dirname(p)===p)break;}
