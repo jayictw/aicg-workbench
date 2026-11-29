@@ -7,6 +7,7 @@ function fail(code){throw Object.assign(Error(code+'：外部依赖未配置、�
 function regular(file){if(typeof file!=='string'||!path.isAbsolute(file)||file.startsWith('\\\\'))fail('DEPENDENCY_PATH');for(let p=file;;p=path.dirname(p)){const st=fs.lstatSync(p);if(st.isSymbolicLink()||p===file&&(!st.isFile()||st.nlink!==1||st.size>512*1024*1024))fail('DEPENDENCY_PATH');if(path.dirname(p)===p)break;}if(fs.realpathSync.native(file).toLowerCase()!==path.resolve(file).toLowerCase())fail('DEPENDENCY_PATH');}
 function resolveTool(name,{base=BASE}={}){
  if(!names.has(name))fail('DEPENDENCY_NAME');
+ if(process.platform==='darwin')return require('./macos-media-tools.cjs').resolveMediaTool(name);
  let build,raw;try{raw=fs.readFileSync(path.join(base,'integration-build.json'));build=JSON.parse(raw);}catch{fail('DEPENDENCY_CONFIG_INTEGRITY');}
  let spec;
  if(build.externalDependencies){

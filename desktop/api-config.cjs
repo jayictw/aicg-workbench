@@ -55,7 +55,7 @@ function normalize(kind,input,old,now){
   str(v.displayName);one(v.kind,['ORIGINAL','THIRD_PARTY','CUSTOM']);str(v.identitySource);one(v.identityVerification,['DOCUMENTED','VERIFIED','USER_DECLARED','UNKNOWN']);
   for(const k of ['legalName'])if(v[k]!==undefined)str(v[k]);for(const k of ['website','docsUrl'])if(v[k]!==undefined)v[k]=safeBase(v[k]);
  }else if(kind==='connections'){
-  id(v.providerId);str(v.displayName);v.baseUrl=v.protocolId==='sd-webui-v1'?localSdOrigin(v.baseUrl):safeBase(v.baseUrl);str(v.region);str(v.protocolId);str(v.protocolVersion);one(v.authType,['BEARER','HEADER_KEY','NONE','OAUTH','AK_SK','UNKNOWN']);
+  id(v.providerId);str(v.displayName);v.baseUrl=['sd-webui-v1','ollama-image-0.15.0'].includes(v.protocolId)?localSdOrigin(v.baseUrl):safeBase(v.baseUrl);str(v.region);str(v.protocolId);str(v.protocolVersion);one(v.authType,['BEARER','HEADER_KEY','NONE','OAUTH','AK_SK','UNKNOWN']);
   if(typeof v.credentialRequired!=='boolean')fail('CONFIG_INVALID');one(v.adaptationStatus,['DESIGN_ONLY','PARTIAL','ADAPTED','UNSUPPORTED','UNKNOWN']);
   if(v.validationState!==undefined){fields(v.validationState,['localConfig','protocolCoverage','safeProbe','credentialStatus','accountEntitlement','endpointBinding','realGeneration']);for(const s of Object.values(v.validationState)){fields(s,['status','checkedAt','scopeRevision','evidenceRef']);str(s.status);if(s.scopeRevision!==undefined&&!Number.isSafeInteger(s.scopeRevision))fail('CONFIG_INVALID');for(const k of ['checkedAt','evidenceRef'])if(s[k]!=null)str(s[k]);}}
  }else if(kind==='models'){

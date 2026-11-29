@@ -1363,9 +1363,11 @@ export function LibTvDock({
               </div>
 
               <p style={{ fontSize: 12.5, lineHeight: 1.6 }} className="v2-muted">
-                {confirmPreview.summary?.protocol === 'SD_WEBUI_LOCAL'
-                  ? '本次将向本机 Stable Diffusion 发送单次生图请求，不产生云端费用。'
-                  : '本次将向所选模型厂商发送 1 次真实生成请求（可能产生费用，以账户实际计费为准）。生成完成后结果会自动加入画布，超时绝不自动重发。'}
+                {confirmPreview.summary?.protocol === 'OLLAMA_IMAGE_0150'
+                  ? '本次将向本机 Ollama 发送单次生图请求，不产生云端费用。'
+                  : confirmPreview.summary?.protocol === 'SD_WEBUI_LOCAL'
+                    ? '本次将向本机 Stable Diffusion 发送单次生图请求，不产生云端费用。'
+                    : '本次将向所选模型厂商发送 1 次真实生成请求（可能产生费用，以账户实际计费为准）。生成完成后结果会自动加入画布，超时绝不自动重发。'}
               </p>
 
               {uiDetails(React, confirmPreview.summary, '技术详情')}

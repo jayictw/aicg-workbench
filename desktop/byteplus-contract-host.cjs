@@ -5,7 +5,12 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {canonical}=require('./live-policy.cjs'),{hash,error}=require('./media.cjs'),policy=require('./byteplus-contract-policy.cjs');
 const {createBytePlusContractTransport,isContractTransport}=require('./byteplus-contract-transport.cjs');
 const fail=(code,observation)=>{throw Object.assign(error(code,'BytePlus contract identity unavailable; original operation retained'),observation??{});},stamp=v=>hash(canonical(v));
-function assertMediaDependencies(){if(require('../integration-build.json').externalDependencies){for(const n of ['ffmpeg','ffprobe'])require('./external-tools.cjs').resolveTool(n);}}
+function assertMediaDependencies(){
+ const build=require('../integration-build.json');
+ if(build.externalDependencies||build.macosLocalInstall===1&&policy.nativeEnabled(build)){
+  for(const name of ['ffmpeg','ffprobe'])require('./external-tools.cjs').resolveTool(name);
+ }
+}
 function defaultDecoder(){let decoder;return async(bytes,options)=>{if(!decoder){const {resolveTool}=require('./external-tools.cjs'),ffmpeg=resolveTool('ffmpeg'),ffprobe=resolveTool('ffprobe');decoder=import('./byteplus-media-decoder.mjs').then(m=>m.createBytePlusMediaDecoder({ffmpegPath:ffmpeg.path,ffprobePath:ffprobe.path,ffmpegSha256:ffmpeg.sha256,ffprobeSha256:ffprobe.sha256}));}return (await decoder)(bytes,options);};}
 function createBytePlusContractHost({service:s,uiService:ui,vault,credentialConnection,bindings=new Map(),recoveryAdmissions=new WeakMap(),sessionId=crypto.randomUUID(),transport,decode=defaultDecoder(),clock=Date.now,inputCarrierPorts,sourceGuard}={}){
  if(sourceGuard!==undefined&&typeof sourceGuard!=='function'||!s||!ui||!vault||typeof credentialConnection!=='function'||transport!==undefined&&!isContractTransport(transport))fail('BP_CONTRACT_PORTS');

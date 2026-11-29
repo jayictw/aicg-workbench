@@ -4,7 +4,7 @@
 
 **Discounted Seedance API access: contact the developer.**
 
-AICG Workbench lets people and Agents create images and videos together on one canvas through an open local MCP interface. You direct the work and review results visually; an authorized Agent reads the canvas, organizes tasks, edits prompts and settings, and helps stage shots and arrange results and clips. This Windows release supports same-machine standard stdio MCP without a specific Agent brand requirement; actual connections depend on client compatibility and the access you grant.
+AICG Workbench lets people and Agents create images and videos together on one canvas through an open local MCP interface. You direct the work and review results visually; an authorized Agent reads the canvas, organizes tasks, edits prompts and settings, and helps stage shots and arrange results and clips. This release supports **Windows x64** and **macOS (Apple Silicon `arm64` + Intel `x64`, unsigned)** with same-machine standard stdio MCP and no Agent brand lock-in; actual connections depend on client compatibility and the access you grant.
 
 ## What's New in V1.1.0
 
@@ -16,10 +16,23 @@ AICG Workbench lets people and Agents create images and videos together on one c
 
 ## Install and start
 
+### Windows (x64)
 1. Download the Windows x64 package and `SHA256SUMS.txt` from GitHub Releases. Verify SHA-256 and extract the archive.
 2. Follow `START-HERE.zh-CN.md` in the package. Use separate directories for the program and project data. Keep your existing projects.
 3. Run `START-AICG.cmd`. Start a test project, import a test image, set up a task, and save.
 4. See `DEPENDENCIES.md` for the optional media tools. Video probing, decoding, and merging use FFmpeg and ffprobe installed separately. Python may be needed for legacy media validation. The package does not download tools or models.
+
+### macOS (Apple Silicon `arm64` / Intel `x64` · Unsigned Open-Source Build)
+1. Download the ZIP matching your Mac architecture and `SHA256SUMS.txt` from GitHub Releases:
+   - **Apple Silicon (M1–M4)**: `AICG-Workbench-1.1.0-macOS-arm64-user-native-unsigned-test.zip`
+   - **Intel Mac**: `AICG-Workbench-1.1.0-macOS-x64-user-native-unsigned-test.zip`
+2. Verify integrity (`shasum -a 256 -c SHA256SUMS.txt`), extract, and move `AICG Workbench.app` to `/Applications` **before first launch**. User data is stored separately in `~/Library/Application Support/AICG Workbench`.
+3. **Unsigned Gatekeeper first run**: Because this open-source build is not signed or notarized with an Apple Developer ID, clear quarantine on this app only (without disabling SIP), or allow it via **System Settings → Privacy & Security → Open Anyway**:
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/AICG Workbench.app"
+   open "/Applications/AICG Workbench.app"
+   ```
+4. See [docs/START-HERE.macos-user-native.md](docs/START-HERE.macos-user-native.md) for FFmpeg/ffprobe registration and macOS `Cmd` shortcut details.
 
 ## What you can do
 
@@ -74,18 +87,19 @@ See the [client setup guide](docs/MCP-CLIENT-GUIDE.zh-CN.md) and [tools, access 
 
 ### What has actually been verified
 
-- **V1.1.0 package:** passed clean-directory `INSTALL.ps1 -Action Install / Verify` full manifest checks, native MCP bridge hash pins (`AICG-MCP.exe`, `c6-main.cjs`, `connect-native-codex.cjs`), and 600s `generation.submit/recover` timeout + cancellation tests.
-- **Earlier installation:** V1.0 verified a native stdio test harness (31 tools, protocol `2025-06-18`) and real Codex CLI synthetic edit/read-back/undo regression; full multi-client retests were not repeated for V1.1.0.
-- **Not yet verified:** branded client matrix (including Claude Code), full live paid-provider stress tests, code signing, and clean multi-machine Windows 10/11 matrices.
-- **Transport boundary:** this release supports same-machine Windows stdio, not remote HTTPS MCP or a macOS installer.
+- **V1.1.0 Windows package:** passed clean-directory `INSTALL.ps1 -Action Install / Verify` full manifest checks, native MCP bridge hash pins (`AICG-MCP.exe`, `c6-main.cjs`, `connect-native-codex.cjs`), and 600s `generation.submit/recover` timeout + cancellation tests.
+- **V1.1.0 macOS dual-arch packages (`arm64` + `x64`):** passed full 104-test suites, native `flock` addon compilation, real macOS 15 Electron UI v2 smoke (dual-theme switch, LibTvDock, language switch, `Cmd+Z`/`Cmd+Shift+Z`), macOS Keychain vault rotation, local stdio MCP discovery/edit/undo/reconnect/cold-launch/revoke checks, and packaged first-run / AppKit normal-quit / reopen verification on GitHub-hosted `macos-15` and `macos-15-intel` runners.
+- **Earlier installation:** V1.0 verified a Windows native stdio test harness (31 tools, protocol `2025-06-18`) and real Codex CLI synthetic edit/read-back/undo regression; full multi-client retests were not repeated for V1.1.0.
+- **Not yet verified:** branded client matrix (including Claude Code), full live paid-provider stress tests, code signing/notarization (both Windows and macOS packages are unsigned), and physical Mac Finder/Gatekeeper acceptance.
+- **Transport boundary:** this release supports same-machine Windows and macOS local stdio MCP, not remote HTTPS MCP.
 
 ## Generation and fees
 
-Configure your own generation service account. Enter keys in the local dialog (encrypted via Windows DPAPI). Check the model, recipient, files, and possible charges before approving generation or uploads in the workbench. Pricing, quotas, and service availability depend on your account. If a submission result is unknown, check the original task before sending another one.
+Configure your own generation service account. Enter keys in the local dialog (encrypted via Windows DPAPI or macOS Keychain). Check the model, recipient, files, and possible charges before approving generation or uploads in the workbench. Pricing, quotas, and service availability depend on your account. If a submission result is unknown, check the original task before sending another one.
 
 ## Verification
 
-V1.1.0 passed TypeScript typechecking, Vite production builds, automated regression suites (`ui-v2-contracts`, `audit-fixes-20261129`, `bugfix-regression-20261128`, `legacy-consent-redaction`, `task-settings`, `sd-webui-local`, etc.), zero-leak redaction scans, and clean-directory `INSTALL.ps1 -Action Install/Verify` checks. See `VERIFICATION.md` in the archive. Live paid-provider stress testing, real Stable Diffusion generation, code signing, and clean Windows 10/11 machine matrices remain unverified.
+V1.1.0 passed TypeScript typechecking, Vite production builds, automated regression suites (`ui-v2-contracts`, `audit-fixes-20261129`, `bugfix-regression-20261128`, `legacy-consent-redaction`, `darwin-platform`, `darwin-runtime-contract`, `darwin-first-run`, `ollama-image-contract`, `task-settings`, `sd-webui-local`, etc.), zero-leak redaction scans, clean-directory Windows `INSTALL.ps1` verification, and macOS `arm64` + `x64` native/Electron/packaged first-run verification. Live paid-provider stress testing, real local model generation, code signing, and multi-machine physical matrices remain unverified.
 
 ## License
 

@@ -4,7 +4,7 @@
 
 **Seedance 折扣 API：請聯絡開發者。**
 
-AICG Workbench 让人与 Agent 通过开放的本机 MCP 接口，在同一张画布上协作创作图片和影片。你在可视界面决定方向、检查结果；获授权的 Agent 读取画布、整理任务、调整提示词与参数，并协助布置镜头、处理结果和影片顺序。本版运行于 Windows，支持同机标准 stdio MCP，不绑定特定 Agent 品牌；实际连接仍取决于客户端兼容性与授权范围。
+AICG Workbench 让人与 Agent 通过开放的本机 MCP 接口，在同一张画布上协作创作图片和影片。你在可视界面决定方向、检查结果；获授权的 Agent 读取画布、整理任务、调整提示词与参数，并协助布置镜头、处理结果和影片顺序。本版支持 **Windows x64** 与 **macOS（Apple Silicon `arm64` + Intel `x64` 双架构未签名包）**，均支持同机标准 stdio MCP，不绑定特定 Agent 品牌；实际连接仍取决于客户端兼容性与授权范围。
 
 ## V1.1.0 新特性
 
@@ -16,10 +16,23 @@ AICG Workbench 让人与 Agent 通过开放的本机 MCP 接口，在同一张�
 
 ## 安装与上手
 
+### Windows（x64）
 1. 从 GitHub Releases 下载 Windows x64 安装包与 `SHA256SUMS.txt`。核对 SHA-256 后解压。
 2. 按包内 `START-HERE.zh-CN.md` 安装。首次安装使用两个独立目录存放程序和资料，保留旧工程。
 3. 启动 `START-AICG.cmd`。先用一张测试图片建项目、配置任务并保存。
 4. 按包内 `DEPENDENCIES.md` 检查媒体工具。视频探测、解码和合并使用自装的 FFmpeg 和 ffprobe。保留的旧媒体校验路径可能需要 Python。安装包不会自动下载工具或模型。
+
+### macOS（Apple Silicon `arm64` / Intel `x64` · 未签名开源版）
+1. 从 GitHub Releases 下载对应架构的压缩包与 `SHA256SUMS.txt`：
+   - **Apple Silicon（M1 / M2 / M3 / M4）**：`AICG-Workbench-1.1.0-macOS-arm64-user-native-unsigned-test.zip`
+   - **Intel Mac**：`AICG-Workbench-1.1.0-macOS-x64-user-native-unsigned-test.zip`
+2. 核对 SHA-256（`shasum -a 256 -c SHA256SUMS.txt`）后解压，**首次启动前**将 `AICG Workbench.app` 拖入 `/Applications`（数据独立存于 `~/Library/Application Support/AICG Workbench`，与安装路径绑定）。
+3. **未签名首次启动（Gatekeeper）**：开源版本未购买 Apple Developer ID 签名，首次运行可执行以下命令仅移除本应用隔离属性（无需关闭系统 SIP），或在「系统设置 → 隐私与安全性」点击「仍要打开」：
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/AICG Workbench.app"
+   open "/Applications/AICG Workbench.app"
+   ```
+4. 详细说明（含本机 FFmpeg/ffprobe 登记与 `Cmd` 快捷键说明）见 [docs/START-HERE.macos-user-native.md](docs/START-HERE.macos-user-native.md)。
 
 ## 现在可以做什么
 
@@ -74,18 +87,19 @@ AICG 不只是让 Agent 生成一段提示词。它提供本机标准 **stdio MC
 
 ### MCP 验证到哪一步
 
-- **V1.1.0 安装包：**已完成全新独立目录 `INSTALL.ps1 -Action Install / Verify` 全量文件哈希校验、MCP 原生桥（`AICG-MCP.exe`、`c6-main.cjs`、`connect-native-codex.cjs`）指纹校验、`generation.submit/recover` 600s 超时与断连安全回归。
-- **历史安装版：**V1.0 阶段通过了原生 stdio 测试程序（发现 31 个工具，协议版本 `2025-06-18`）及真实 Codex CLI 合成编辑、读回与撤销回归；本次未重新跑各品牌客户端全矩阵。
-- **尚未验证：**当前包的 Claude Code 成功工具调用、其他客户端全矩阵与真实付费供应商端到端压测。接口已实现与真生成验证是两回事。
-- **接入边界：**本版为同机 Windows stdio，不提供远程 HTTPS MCP 或 macOS 安装包。
+- **V1.1.0 Windows 安装包：**已完成全新独立目录 `INSTALL.ps1 -Action Install / Verify` 全量文件哈希校验、MCP 原生桥（`AICG-MCP.exe`、`c6-main.cjs`、`connect-native-codex.cjs`）指纹校验、`generation.submit/recover` 600s 超时与断连安全回归。
+- **V1.1.0 macOS 双架构包（`arm64` + `x64`）：**已在 GitHub Hosted `macos-15`（Apple Silicon）与 `macos-15-intel`（Intel）真机通过全套 104 项单测、原生 `flock` 锁编译、真实 macOS Electron UI v2 自动化冒烟（含双主题切换、LibTV 底部创作栏、中英切换、`Cmd+Z`/`Cmd+Shift+Z`）、macOS Keychain 凭据轮转、本机 stdio MCP 读写/撤销/重连/冷启动与撤销拦截、以及打包后首次启动 / AppKit 正常退出 / 重开校验。
+- **历史安装版：**V1.0 阶段通过了 Windows 原生 stdio 测试程序（发现 31 个工具，协议版本 `2025-06-18`）及真实 Codex CLI 合成编辑、读回与撤销回归；本次未重新跑各品牌客户端全矩阵。
+- **尚未验证：**Claude Code 等各品牌客户端全矩阵、真实付费供应商端到端压测、代码签名/公证（Windows & macOS 均未签名），以及物理 Mac Finder/Gatekeeper 交互验收。接口已实现与真生成验证是两回事。
+- **接入边界：**本版为同机 Windows / macOS 本地 stdio，不提供远程 HTTPS MCP。
 
 ## 生成服务与费用
 
-工作台允许使用自己的生成服务账户。Key 在本机窗口输入并由系统 DPAPI 加密保存。真实生成或上传前请核对模型、接收方、资料和费用，并在工作台批准。供应商收费、可用额度和能力以你的账户与服务协议为准。未知提交先查原任务，避免重复发送。
+工作台允许使用自己的生成服务账户。Key 在本机窗口输入并由系统凭据库加密保存（Windows DPAPI / macOS Keychain）。真实生成或上传前请核对模型、接收方、资料和费用，并在工作台批准。供应商收费、可用额度和能力以你的账户与服务协议为准。未知提交先查原任务，避免重复发送。
 
 ## 验证范围
 
-V1.1.0 已在 Windows x64 通过 TypeScript 类型检查、Vite 生产构建、自动化回归测试（`ui-v2-contracts`、`audit-fixes-20261129`、`bugfix-regression-20261128`、`legacy-consent-redaction`、`task-settings`、`sd-webui-local` 等）、零敏感信息泄漏扫描，以及新目录 `INSTALL.ps1 -Action Install/Verify` 全量校验。详细验证记录见包内 `VERIFICATION.md`。真供应商端到端压测、真 Stable Diffusion 模型生成、代码签名与干净 Win10/Win11 跨机矩阵仍待验证。
+V1.1.0 已在 **Windows x64** 与 **macOS 15（`arm64` + `x64`）** 通过 TypeScript 类型检查、Vite 生产构建、自动化回归测试（`ui-v2-contracts`、`audit-fixes-20261129`、`bugfix-regression-20261128`、`legacy-consent-redaction`、`darwin-platform`、`darwin-runtime-contract`、`darwin-first-run`、`ollama-image-contract`、`task-settings`、`sd-webui-local` 等）、零敏感信息泄漏扫描，以及 Windows `INSTALL.ps1` / macOS `package-macos-test` + `smoke-macos-first-run` 全量校验。详细验证记录见包内 `VERIFICATION.md` 与 `docs/START-HERE.macos-user-native.md`。真供应商端到端压测、真本地生图模型生成、代码签名与物理多机矩阵仍待验证。
 
 ## 许可
 

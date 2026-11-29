@@ -3,7 +3,7 @@ const {pathToFileURL}=require('node:url');
 const root=path.resolve(__dirname,'..');
 const {ui}=require('../shared/ui-locale.mjs');
 function loadUI(rel,mocks){const file=path.join(root,rel),m=new Module(file,module);m.filename=file;m.paths=Module._nodeModulePaths(path.dirname(file));const original=m.require.bind(m);m.require=name=>{if(Object.hasOwn(mocks,name))return mocks[name];if(name.endsWith('.css'))return {};const source=name.startsWith('.')&&['.tsx','.ts'].map(ext=>path.resolve(path.dirname(file),name)+ext).find(p=>fs.existsSync(p));return source?loadUI(path.relative(root,source),mocks):original(name);};m._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true,target:ts.ScriptTarget.ES2022}}).outputText,file);return m.exports;}
-function hookRuntime(){let cursor=0,slots=[],effects=[],component,props,tree;const dom=()=>({showModal(){},close(){},focus(){},querySelector(){return null},querySelectorAll(){return []}});const react={createElement(type,p,...children){if(p?.ref&&p.ref.current===null&&typeof type==='string')p.ref.current=dom();return {type,props:{...p,children}};},Fragment:'fragment',useCallback:fn=>fn,useSyncExternalStore:(_subscribe,getSnapshot)=>getSnapshot(),useRef(v){const at=cursor++;return slots[at]??(slots[at]={current:v});},useState(v){const at=cursor++;if(!slots[at])slots[at]={value:typeof v==='function'?v():v};return [slots[at].value,next=>{slots[at].value=typeof next==='function'?next(slots[at].value):next;}];},useEffect(fn,deps){const at=cursor++,old=slots[at];if(!old||!deps||deps.some((x,i)=>!Object.is(x,old.deps[i]))){slots[at]={deps,cleanup:old?.cleanup};effects.push(()=>{slots[at].cleanup?.();slots[at].cleanup=fn();});}}};return {react,bind(c,p){component=c;props=p;},render(p=props){props=p;cursor=0;effects=[];tree=component(props);for(const f of effects)f();return tree;},async flush(){for(let i=0;i<7;i++){await Promise.resolve();this.render();}},get tree(){return tree;},dispose(){for(const s of slots)s?.cleanup?.();}};}
+function hookRuntime(){let cursor=0,slots=[],effects=[],component,props,tree;const dom=()=>({showModal(){},close(){},focus(){},closest(){return null},querySelector(){return null},querySelectorAll(){return []}});const react={createElement(type,p,...children){if(p?.ref&&p.ref.current===null&&typeof type==='string')p.ref.current=dom();return {type,props:{...p,children}};},Fragment:'fragment',useCallback:fn=>fn,useSyncExternalStore:(_subscribe,getSnapshot)=>getSnapshot(),useRef(v){const at=cursor++;return slots[at]??(slots[at]={current:v});},useState(v){const at=cursor++;if(!slots[at])slots[at]={value:typeof v==='function'?v():v};return [slots[at].value,next=>{slots[at].value=typeof next==='function'?next(slots[at].value):next;}];},useEffect(fn,deps){const at=cursor++,old=slots[at];if(!old||!deps||deps.some((x,i)=>!Object.is(x,old.deps[i]))){slots[at]={deps,cleanup:old?.cleanup};effects.push(()=>{slots[at].cleanup?.();slots[at].cleanup=fn();});}}};return {react,bind(c,p){component=c;props=p;},render(p=props){props=p;cursor=0;effects=[];tree=component(props);for(const f of effects)f();return tree;},async flush(){for(let i=0;i<7;i++){await Promise.resolve();this.render();}},get tree(){return tree;},dispose(){for(const s of slots)s?.cleanup?.();}};}
 function find(tree,predicate,out=[]){if(!tree||typeof tree!=='object')return out;if(predicate(tree))out.push(tree);for(const c of (tree.props?.children??[]).flat(Infinity))find(c,predicate,out);return out;}
 
 test('P3-09 ordering close restores invoking focus, preserves local filename and never sends a merge',async()=>{const task=await import(pathToFileURL(path.join(root,'shared/task-video-order.mjs')).href),drag=await import(pathToFileURL(path.join(root,'shared/canvas-drag.mjs')).href),hooks=hookRuntime(),prevWindow=global.window,prevDocument=global.document;let focused=0,submitted=0;global.document={activeElement:{isConnected:true,focus(){focused++;}}};global.window={canvasAPI:{taskVideoOrderRead:async()=>({ok:true,value:{rows:[],scope:{},strictMergeAvailable:true}}),strictMergeStart:async()=>{submitted++;throw Error('not authorized by close');}}};try{const icons=new Proxy({},{get:(_t,k)=>String(k)}),{TaskVideoOrder}=loadUI('src/TaskVideoOrder.tsx',{'react':hooks.react,'lucide-react':icons,'../shared/task-video-order.mjs':task,'../shared/canvas-drag.mjs':drag,'./StrictMergeOutputs':{StrictMergeOutputs:'outputs',StrictMergeJobStatus:'job',mergeStateLabel:s=>s}}),state={libraryId:'library-test',copyId:'copy-test',graph:{projectId:'project-test',graphId:'graph-test',revision:0,name:'synthetic',nodes:[],runs:{},results:{},mediaVersions:{},sequence:{}},strictMerge:{locked:false,active:null,jobs:[]}};hooks.bind(TaskVideoOrder,{state,busy:false,hasDraft:false,onChange:async()=>{},onOrder(){}});hooks.render();find(hooks.tree,x=>x.type==='button')[0].props.onClick();await hooks.flush();const field=find(hooks.tree,x=>x.props?.['aria-label']===ui('直接合併檔名'))[0];field.props.onChange({target:{value:'keep local name'}});await hooks.flush();find(hooks.tree,x=>x.props?.['aria-label']===ui('關閉影片排序'))[0].props.onClick();await hooks.flush();assert.equal(focused,1,'close must restore original trigger focus');assert.equal(submitted,0);find(hooks.tree,x=>x.type==='button')[0].props.onClick();await hooks.flush();assert.equal(find(hooks.tree,x=>x.props?.['aria-label']===ui('直接合併檔名'))[0].props.value,'keep local name');assert.equal(state.graph.revision,0);assert.deepEqual(state.graph.nodes,[]);}finally{hooks.dispose();global.window=prevWindow;global.document=prevDocument;}});
@@ -21,3 +21,36 @@ test('P3-09 React Flow accessibility values follow the active locale without cha
 
 
 test('P3-09 actual canvas node footer localizes state while preserving its saved user name',()=>{const {localeStore}=require('../shared/ui-locale.mjs');localeStore.setLanguage('en');const hooks=hookRuntime(),icons=new Proxy({},{get:(_t,k)=>String(k)}),react={...hooks.react,memo:c=>c};const {CanvasNode}=loadUI('src/Nodes.tsx',{'react':react,'lucide-react':icons,'@xyflow/react':{Handle:'handle',Position:{Left:'left',Right:'right'}},'./CardVideo':{CardVideo:'video'},'./CompositionNode':{CompositionNode:'compose'},'./VideoProgress':{VideoProgress:'progress'}});const node={id:'node-synthetic',humanCode:'圖片任務01',label:'图像生成 保存.png',kind:'generate.image',payload:{},ports:[],dependencyIssues:[]},before=JSON.stringify(node);hooks.bind(CanvasNode,{data:{node,graph:{results:{},runs:{},mediaVersions:{},reviews:{},edges:[]}},selected:false});hooks.render();const footer=find(hooks.tree,x=>x.type==='footer')[0];assert.ok(texts(footer).includes('Not run'));assert.ok(texts(footer).includes('图像生成 保存.png'));assert.equal(JSON.stringify(node),before);hooks.dispose();});
+
+for (const [kind, name] of [['IMAGE', 'ImageInspector'], ['VIDEO', 'VideoInspector']]) {
+  test(`Task ${kind.toLowerCase()} inspector keeps sources without a second task editor`, () => {
+    const hooks = hookRuntime();
+    const task = {
+      id: 'task-synthetic',
+      kind: `generate.${kind.toLowerCase()}`,
+      ports: [],
+      dependencyIssues: [],
+      payload: {parameters: {mode: 'first', model: 'unconfigured-model', size: '2048x2048'}}
+    };
+    const graph = {projectId:'project-synthetic', nodes:[task], edges:[], reviews:{}, runs:{}, results:{}, textVersions:{}, mediaVersions:{}};
+    const icons = new Proxy({}, {get: (_value, key) => String(key)});
+    const { [name]: Inspector } = loadUI(`src/${name}.tsx`, {
+      react: hooks.react, 'lucide-react': icons, './PromptSources': {PromptSources:'prompt-sources'},
+      './TaskSettings': {TaskSettings:'task-editor'}, './VideoProgress': {VideoProgress:'video-progress'},
+      './RunDiagnostics': {RunDiagnostics:'diagnostics'}, './ResultFileButton': {ResultFileButton:'reveal'}
+    });
+    try {
+      const props = {g:graph, n:task, tab:'prompt', taskRouteKinds:[kind],
+        action: () => assert.fail('Reading sources must not apply task changes')};
+      hooks.bind(Inspector, props);
+      const tree = hooks.render();
+      assert.equal(find(tree, node => node.type === 'prompt-sources').length, 1);
+      assert.equal(find(tree, node => node.type === 'task-editor').length, 0);
+      assert.equal(find(tree, node => node.props?.className === 'legacy-task-settings').length, 0);
+      assert.equal(find(hooks.render({...props,taskRouteKinds:[]}),
+        node => node.props?.className === 'legacy-task-settings').length, 1);
+    } finally {
+      hooks.dispose();
+    }
+  });
+}

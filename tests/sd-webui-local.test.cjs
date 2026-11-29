@@ -37,7 +37,7 @@ function change(baseUrl){
  };
 }
 function directory(t){
- const root=fs.mkdtempSync(path.join(process.env.SD_TEST_ROOT??os.tmpdir(),'sd-ui-'));
+ const root=fs.mkdtempSync(path.join(fs.realpathSync(process.env.SD_TEST_ROOT??os.tmpdir()),'sd-ui-'));
  return root;
 }
 test('new settings import read-only and preserve the legacy file for rollback',t=>{

@@ -4,9 +4,9 @@
   "files": {
     "tools/AICG-MCP.exe": "10fd6b76f5d5f4368cac667134c7615282e73d5fe8fa2e90f4923b44801d605d",
     "tools/electron/electron.exe": "8e84549b05d27d444da2957653200d1e0ac287eff0fc5722b92835b9e0821a59",
-    "tools/connect-native-codex.cjs": "6b509d32211f164b84e6878efb4e6633851777e7dcce8e95e7ccac52f9717319",
+    "tools/connect-native-codex.cjs": "3a0227588deda81e76eba556c7c8ebd79891a52c2d6de89e235c858694532e1b",
     "desktop/mcp/external-adapter.cjs": "b5dd875e5d87a3ca8dfd67837d0cfc51d06a5b9ba905d782f64d0b09fde7a0eb",
     "tools/mcp-connections.cjs": "6d61716e32b2b04b5fcb35316c126f241fcb59b3a57b537610bbcdcfb32bec7f",
-    "desktop/c6-main.cjs": "54542349a8ad5178532c66af69237fc9c58aa288d5b0bb229fe2205f6f3cc70d"
+    "desktop/c6-main.cjs": "95f10708accefbb32500c237626e3418cecc664b06e5044714f16a0c04480daa"
   }
 }

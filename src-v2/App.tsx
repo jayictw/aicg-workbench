@@ -1486,6 +1486,7 @@ export function App() {
   const captureShortcut = (e: React.KeyboardEvent) => {
     if (shortcutPrefs.status !== 'ready') return;
     const id = actionForEvent(e.nativeEvent, shortcutPrefs.bindings, {
+      platform: shortcutPrefs.platform,
       blocked: Boolean(
         lock.current ||
           busy ||
@@ -1883,7 +1884,7 @@ export function App() {
               type="button"
               disabled={busy || !historyTarget(graph.operations, 'undo')}
               onClick={() => void historyAction('undo')}
-              title="撤销 (Ctrl+Z)"
+              title={shortcutPrefs.platform === 'darwin' ? '撤销 (Cmd+Z)' : '撤销 (Ctrl+Z)'}
             >
               <Undo2 size={13} />
             </button>

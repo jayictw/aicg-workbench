@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const BASE=path.resolve(__dirname,'..');
 
 function tempDir(t,prefix='aicg-reg-'){
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),prefix));
+ const dir=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),prefix));
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  return dir;
 }
