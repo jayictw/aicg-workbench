@@ -108,7 +108,7 @@ OMITTED_FILES={"desktop/main.cjs","desktop/native-main-synthetic.cjs",
 def omitted_runtime_resource(relative):
     return relative.lower().endswith(".pdb") or (relative.startswith("tools/electron/locales/") and Path(relative).name not in {"en-US.pak", "zh-CN.pak"})
 def runtime_input(relative):
-    return not omitted_runtime_resource(relative) and not relative.startswith("src/") and relative not in OMITTED_FILES and relative not in {"tools/serve-mcp.cjs", "desktop/mcp/http-transport.cjs"}
+    return not omitted_runtime_resource(relative) and not relative.startswith("src/") and not relative.startswith("src-v2/") and relative not in OMITTED_FILES and relative not in {"tools/serve-mcp.cjs", "desktop/mcp/http-transport.cjs"}
 
 def external_runtime_input(relative):
     return runtime_input(relative) and not any(relative.startswith("tools/"+name+"/") for name in ["codex","node","powershell","ffmpeg","python"])

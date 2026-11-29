@@ -8,7 +8,7 @@ const {lookup}=require('./official-media-policy.cjs'),{timedNext}=require('./str
 const ORIGIN='https://api.dev.runwayml.com',VERSION='2024-11-06',ADAPTER='runway-native',ADAPTER_VERSION='1';
 const SOURCE='https://docs.dev.runwayml.com/openapi.json',URI_MAX=5242880;
 const imageRatios=['1024:1024','1080:1080','1168:880','1360:768','1440:1080','1080:1440','1808:768','1920:1080','1080:1920','2112:912','1280:720','720:1280','720:720','960:720','720:960','1680:720'];
-const videoRatios=['1280:720','720:1280','1104:832','960:960','832:1104','1584:672'];
+const videoRatios=['1280:720','720:1280','1104:832','960:960','832:1104','1584:672','672:1584'];
 const models=Object.freeze({gen4_image:{mediaKind:'IMAGE',modes:['TEXT_TO_IMAGE','IMAGE_REFERENCE']},gen4_image_turbo:{mediaKind:'IMAGE',modes:['IMAGE_REFERENCE']},'gen4.5':{mediaKind:'VIDEO',modes:['TEXT_TO_VIDEO','FIRST_FRAME']},gen4_turbo:{mediaKind:'VIDEO',modes:['FIRST_FRAME']}});
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
 const fail=(code,extra={})=>{throw Object.assign(Error(code),{code,...extra});};
@@ -65,12 +65,13 @@ function nativeRequest({url,method,headers,body,phase,signal,timeoutMs,maxBytes}
  if(phase==='download')outputURL(url);else if(![ORIGIN+'/v1/text_to_image',ORIGIN+'/v1/text_to_video',ORIGIN+'/v1/image_to_video'].includes(url)&&!(method==='GET'&&new RegExp('^'+ORIGIN+'/v1/tasks/[a-fA-F0-9-]{36}$').test(url)))fail('RUNWAY_ROUTE_SCOPE');
  return new Promise((resolve,reject)=>{
   let settled=false,response;const finish=(err,value)=>{if(settled)return;settled=true;clearTimeout(timer);err?reject(err):resolve(value);};
-  const req=https.request(url,{method,headers,agent:false,rejectUnauthorized:true,minVersion:'TLSv1.2',maxHeaderSize:16384,lookup,signal},res=>{
+  const proxyOpts=require('./local-proxy-transport.cjs').proxyOptionsFor(url,{timeoutMs,signal});
+  const req=https.request(url,{method,headers,agent:proxyOpts.agent??false,rejectUnauthorized:true,minVersion:'TLSv1.2',maxHeaderSize:16384,...(proxyOpts.agent?{}:{lookup}),signal},res=>{
    response=res;const chunks=[];let size=0;
    res.on('data',b=>{size+=b.length;if(size>maxBytes){res.destroy();finish(Object.assign(Error('RUNWAY_RESPONSE_LIMIT'),{code:'RUNWAY_RESPONSE_LIMIT'}));}else chunks.push(b);});
    res.on('end',()=>finish(null,{status:res.statusCode,headers:res.headers,body:Buffer.concat(chunks)}));res.on('error',()=>finish(Error('RUNWAY_NETWORK_UNKNOWN')));res.on('aborted',()=>finish(Error('RUNWAY_NETWORK_UNKNOWN')));
   });
-  const timer=setTimeout(()=>{req.destroy();response?.destroy();finish(Error('RUNWAY_TIMEOUT'));},timeoutMs);
+  const timer=setTimeout(()=>{req.destroy();response?.destroy();finish(Object.assign(Error('RUNWAY_TIMEOUT'),{code:'RUNWAY_TIMEOUT'}));},timeoutMs);
   req.on('error',()=>finish(Error('RUNWAY_NETWORK_UNKNOWN')));req.end(body??undefined);
  });
 }
@@ -141,4 +142,5 @@ class RunwayProvider{
   finally{if(temp)await fsp.unlink(temp).catch(()=>{});}
  }
 }
-module.exports={RunwayProvider,prepare,resolve,reference,models,outputURL,taskId,inspectImageBytes,ORIGIN,VERSION};
+function resultFile(root,result){return require('./provider-canvas-publish.cjs').verifiedResultFile(root,result).file;}
+module.exports={RunwayProvider,prepare,resolve,reference,models,outputURL,taskId,resultFile,inspectImageBytes,ORIGIN,VERSION};

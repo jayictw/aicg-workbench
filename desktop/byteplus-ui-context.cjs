@@ -1,7 +1,9 @@
  'use strict';
 // Read-only inventory of currently owned immutable versions. No edge mutation,
 // upload, URL invention or acceptance of unviewed/unaccepted generated results.
-function byteplusMaterials(s,nodeId,now=Date.now()){
+// Keep project source timestamp deterministic unless caller injects one,
+// so unchanged graphs keep a stable context hash across preview -> submit.
+function byteplusMaterials(s,nodeId,now=0){
  const out=[];
  for(const n of s.graph.nodes){
   if(n.id===nodeId)continue;

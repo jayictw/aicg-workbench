@@ -1,0 +1,244 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Plus, ArrowRight, Sun, Moon, Settings, Sparkles, Cpu, FolderOpen } from 'lucide-react';
+import { ui, useUiLocale } from '../../shared/ui-locale.mjs';
+import { api, type Any } from '../api';
+
+type HomeViewProps = {
+  workspace: Any;
+  busy: boolean;
+  theme: 'dark' | 'light';
+  onToggleTheme: () => void;
+  onOpenProject: (id: string) => void;
+  onCreateProject: (name: string) => Promise<any>;
+  onOpenSettings: (tab?: 'engines' | 'agent' | 'general') => void;
+};
+
+export function HomeView({
+  workspace,
+  busy,
+  theme,
+  onToggleTheme,
+  onOpenProject,
+  onCreateProject,
+  onOpenSettings
+}: HomeViewProps) {
+  useUiLocale(React);
+  const projects: Any[] = Array.isArray(workspace?.projects) ? workspace.projects : [];
+  const tasks: Any[] = Array.isArray(workspace?.tasks) ? workspace.tasks : [];
+  const [name, setName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState('');
+  const [engineCount, setEngineCount] = useState<number | null>(null);
+  const [agentCount, setAgentCount] = useState<number | null>(null);
+  const createLock = useRef(false);
+
+  useEffect(() => {
+    let live = true;
+    const loadSummary = async () => {
+      try {
+        const [cfg, mcp] = await Promise.all([api.apiUiRead?.(), api.mcpClientSettings?.()]);
+        if (!live) return;
+        if (cfg?.ok) setEngineCount(cfg.value?.config?.routings?.length ?? 0);
+        if (mcp?.ok) {
+          const active = (mcp.value?.clients ?? []).filter((c: Any) => !c.revoked && !c.expired);
+          setAgentCount(active.length);
+        }
+      } catch {}
+    };
+    void loadSummary();
+    window.addEventListener('api-ui-config-changed', loadSummary);
+    return () => {
+      live = false;
+      window.removeEventListener('api-ui-config-changed', loadSummary);
+    };
+  }, []);
+
+  async function submitCreate(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || createLock.current) return;
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError('请先填写项目名称');
+      return;
+    }
+    createLock.current = true;
+    setCreating(true);
+    setError('');
+    try {
+      const res = await onCreateProject(trimmed);
+      if (!res || res.ok === false) {
+        setError('项目未能建立，请重试');
+        return;
+      }
+      setName('');
+    } catch {
+      setError('项目未能建立，请保留名称并重试');
+    } finally {
+      createLock.current = false;
+      setCreating(false);
+    }
+  }
+
+  const nativeControls = Boolean(api?.windowChrome?.nativeControls);
+
+  return (
+    <div className="v2-shell workbench-home">
+      <header className={'v2-topbar' + (nativeControls ? ' has-native-controls' : '')}>
+        <div className="v2-topbar-left">
+          <div className="v2-brand-static">
+            <span className="v2-brand-mark" aria-hidden="true">A</span>
+            <span className="v2-brand-title">AICG 工作台</span>
+          </div>
+          <span className="v2-topbar-sep" aria-hidden="true">·</span>
+          <small className="v2-muted" style={{ fontSize: 11.5, whiteSpace: 'nowrap' }}>
+            AI 助手协作 · 画布分镜 · 一键成片
+          </small>
+        </div>
+        <div className="v2-topbar-right">
+          <button
+            type="button"
+            className="v2-theme-toggle"
+            onClick={onToggleTheme}
+            title={theme === 'dark' ? '切换至 Lovart 浅色画室' : '切换至 LibTV 暗色磨砂'}
+          >
+            {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
+            <span>{theme === 'dark' ? '浅色画室' : '暗色磨砂'}</span>
+          </button>
+          <button type="button" className="v2-top-btn" onClick={() => onOpenSettings('engines')}>
+            <Settings size={13} />
+            <span>设置中心</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="v2-home">
+        <div className="v2-home-inner">
+          <section className="v2-home-hero">
+            <div>
+              <h1>你的创作空间</h1>
+              <p>打开一个项目，让 AI 助手帮你建分镜、连素材、写提示词；你只需轻松点选和确认。</p>
+            </div>
+
+            <form className="v2-home-create" onSubmit={submitCreate}>
+              <input
+                name="projectName"
+                value={name}
+                maxLength={160}
+                disabled={busy || creating}
+                autoComplete="off"
+                placeholder="输入新项目名称，如：夕阳车站短片…"
+                onChange={e => {
+                  setName(e.target.value);
+                  if (error) setError('');
+                }}
+              />
+              <button
+                type="submit"
+                className="v2-primary"
+                disabled={busy || creating || !name.trim()}
+              >
+                <Plus size={15} />
+                <span>{creating ? '建立中…' : '新建项目'}</span>
+              </button>
+            </form>
+          </section>
+
+          {error && (
+            <div role="alert" style={{ color: 'var(--v2-danger)', fontSize: 12.5 }}>
+              {error}
+            </div>
+          )}
+
+          {/* 30-Second Creator Readiness Strip */}
+          <section className="v2-home-ready-strip" aria-label="创作准备状态">
+            <div className="v2-ready-card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <Cpu size={18} style={{ color: 'var(--v2-accent)' }} />
+                <div>
+                  <strong>创作引擎（生图 / 生视频）</strong>
+                  <small>
+                    {engineCount === null
+                      ? '正在读取…'
+                      : engineCount > 0
+                        ? `已配置 ${engineCount} 个可用模型`
+                        : '点右侧 30 秒填入模型密钥即可开用'}
+                  </small>
+                </div>
+              </div>
+              <button type="button" onClick={() => onOpenSettings('engines')}>
+                {engineCount ? '管理模型' : '去配置'}
+              </button>
+            </div>
+
+            <div className="v2-ready-card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <Sparkles size={18} style={{ color: 'var(--v2-accent)' }} />
+                <div>
+                  <strong>AI 助手接入</strong>
+                  <small>
+                    {agentCount === null
+                      ? '正在读取…'
+                      : agentCount > 0
+                        ? `已授权 ${agentCount} 个本机 AI 助手`
+                        : '授权你的 AI 助手自动操作画布'}
+                  </small>
+                </div>
+              </div>
+              <button type="button" onClick={() => onOpenSettings('agent')}>
+                {agentCount ? '查看授权' : '连接助手'}
+              </button>
+            </div>
+          </section>
+
+          {/* Project Cards */}
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <h2 style={{ fontSize: 15, fontWeight: 650 }}>我的项目</h2>
+              <span className="v2-muted" style={{ fontSize: 12 }}>
+                共 {projects.length} 个项目
+              </span>
+            </div>
+
+            {projects.length > 0 ? (
+              <div className="v2-project-grid">
+                {projects.map((p, idx) => {
+                  const title = typeof p.name === 'string' && p.name.trim() ? p.name : ui('未命名項目');
+                  const count = tasks.filter(t => t.projectId === p.id).length;
+                  return (
+                    <button
+                      type="button"
+                      key={p.id}
+                      className="v2-project-card"
+                      disabled={busy || creating}
+                      onClick={() => onOpenProject(p.id)}
+                    >
+                      <div className={`v2-project-cover v2-cover-${idx % 4}`}>
+                        <span>{count} 个创作任务</span>
+                        <span>进入画布</span>
+                      </div>
+                      <div className="v2-project-body">
+                        <div style={{ minWidth: 0 }}>
+                          <strong>{title}</strong>
+                          <small>{p.description || '素材、分镜与成片，在同一画布接续创作'}</small>
+                        </div>
+                        <ArrowRight size={16} className="v2-muted" />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="v2-ready-card" style={{ padding: 28, justifyContent: 'center', textAlign: 'center' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+                  <FolderOpen size={28} className="v2-muted" />
+                  <strong>还没有项目</strong>
+                  <small>在右上角输入项目名称，点「新建项目」就能进入空白画布开始创作。</small>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+      </main>
+    </div>
+  );
+}

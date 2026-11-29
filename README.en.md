@@ -1,10 +1,18 @@
-# AICG Workbench V1.0
+# AICG Workbench V1.1.0
 
 [中文](README.md) · English
 
 **Discounted Seedance API access: contact the developer.**
 
 AICG Workbench lets people and Agents create images and videos together on one canvas through an open local MCP interface. You direct the work and review results visually; an authorized Agent reads the canvas, organizes tasks, edits prompts and settings, and helps stage shots and arrange results and clips. This Windows release supports same-machine standard stdio MCP without a specific Agent brand requirement; actual connections depend on client compatibility and the access you grant.
+
+## What's New in V1.1.0
+
+- **Redesigned Dual-Theme UI v2**: One-click switch in the top bar between **Theme A (LibTV minimal dark frosted glass)** and **Theme B (Lovart minimal light studio)**, paired with a unified single-row Windows titlebar/toolbar seamlessly aligned with native window controls.
+- **LibTV-Style Floating Bottom Composer Dock**: Selecting a task card no longer stretches the card downward. Edit prompts directly, manage visual reference thumbnails, pick model-aware aspect ratios, durations, and resolutions, see anti-mischarge warnings, and enjoy **real-time bidirectional canvas wire sync** (picking an image draws the wire; removing a thumbnail disconnects the edge immediately, undoable with `Ctrl+Z`).
+- **Redesigned 3D Studio v2**: Full dual-theme UI, top quick manipulator controls (Subject / Camera / Light & Move / Rotate / Joint Pose), dual WebGL viewports, 3-tab right inspector (Subject & Pose / Camera & Framing / Lighting & Backdrop), and instant zero-delay reopen after pose adjustments.
+- **30-Second Setup Center & AI Assistant Hub**: Brand-card model onboarding with local encrypted key vault, one-click local AI assistant authorization, and a clean proposal approval hub that retains all human confirmation gates.
+- **Core Reliability & Protocol Updates**: Automatic local HTTP/HTTPS proxy routing across all overseas providers, 600s MCP generation submit/recover timeouts, canvas card click-selection stability before first drag, Runway image-to-video `672:1584` vertical ultrawide ratio support, and free-form ratio/resolution controls for non-enum models such as MiniMax H3 Image.
 
 ## Install and start
 
@@ -15,11 +23,11 @@ AICG Workbench lets people and Agents create images and videos together on one c
 
 ## What you can do
 
-- Edit the prompt, model, and common parameters in the task card. Use Sources for inputs, results, and history. Switch between Simplified Chinese and English in Settings.
-- Use adapted image and video models. Video modes include text, first frame, first and last frames, multiple references, and a reference video. Available operations and settings depend on the model, account, and official API.
+- Edit prompts, pick models, and adjust model-aware aspect ratios, durations, and resolution tiers in the floating bottom composer dock. Inspect sources, versions, and history on demand. Toggle dark/light themes from the top bar and switch between Simplified Chinese and English in Settings.
+- Use adapted image and video models (Google Gemini, BytePlus Seedance/Seedream, Alibaba Wan 3.0, xAI Grok Imagine, MiniMax H3/Hailuo, Kling 3.0, Runway Gen-4.5/Turbo, BFL FLUX 2/3, OpenAI Image). Video modes include text, first frame, first and last frames, multiple references, and a reference video; available operations and settings depend on the model, account, and official API.
 - Connect to AUTOMATIC1111 Stable Diffusion WebUI v1.10.1 at a local unauthenticated `http://127.0.0.1` address. You can list models and request one PNG from text. This connection does not support image references or video. Save settings for unknown protocols as drafts. Ollama and LM Studio are not executable connections in this release.
-- Stage up to four mannequins using poses and camera controls, then send a local reference image back to the canvas. Order and join compatible video clips while preserving their audio tracks.
-- Grant and revoke Agent access to a project or library in Agent & MCP settings. Use a standard stdio MCP client on the same Windows computer. See `MCP-CLIENT-GUIDE.zh-CN.md` for setup and `AGENT-GUIDE.zh-CN.md` for tools, scopes, and examples. Start by reading status, changing a synthetic prompt, and undoing the edit.
+- Stage up to four mannequins in the redesigned 3D Studio v2 using poses, cameras, and lighting, then send a local reference image back to the canvas. Order and join compatible video clips while preserving their audio tracks.
+- Grant and revoke Agent access to a project or library in Settings → AI Assistant (Agent & MCP connections). Use a standard stdio MCP client on the same Windows computer. See `MCP-CLIENT-GUIDE.zh-CN.md` for setup and `AGENT-GUIDE.zh-CN.md` for tools, scopes, and examples. Start by reading status, changing a synthetic prompt, and undoing the edit.
 
 ## Open MCP: people and Agents working on one canvas
 
@@ -54,7 +62,7 @@ These examples illustrate usage, not completed tests of every client:
 
 ### Connect your client
 
-1. Install and open the workbench, then go to **Settings → Agent & MCP connections**.
+1. Install and open the workbench, then go to **Settings → AI Assistant (Agent & MCP connections)**.
 2. Create a separate connection for your chosen client. Select read-only, undoable editing, or full workbench access, limited to the current project or library. On-demand launch is a separate option.
 3. Copy the generated configuration into your client's local stdio MCP settings. `command` points to this installation's `AICG-MCP.exe`; `args` contains `--stdio --connection` and its connection ID; `cwd` is the installation directory. Use the generated values, not someone else's paths or ID.
 4. Start by querying workbench status and reading a test project. For editing, try changing a test prompt and undoing it first.
@@ -66,18 +74,18 @@ See the [client setup guide](docs/MCP-CLIENT-GUIDE.zh-CN.md) and [tools, access 
 
 ### What has actually been verified
 
-- **Current V1.0 package:** new-directory installation, installed-file checks, hidden Electron startup, and a native stdio test harness passed. The harness discovered 31 tools using protocol `2025-06-18` and read back `applicationConnected` and `ready`. It was not a branded Agent and did not execute all 31 tools individually.
-- **Earlier installation:** a real Codex CLI completed synthetic edit, read-back, and undo regression. That branded-client flow was not rerun against the current package; it does not verify Codex Desktop.
-- **Not yet verified:** successful Claude Code tool use against this package, other client combinations, a complete human foreground workflow, and live provider generation. An implemented interface is not a live-generation test.
+- **V1.1.0 package:** passed clean-directory `INSTALL.ps1 -Action Install / Verify` full manifest checks, native MCP bridge hash pins (`AICG-MCP.exe`, `c6-main.cjs`, `connect-native-codex.cjs`), and 600s `generation.submit/recover` timeout + cancellation tests.
+- **Earlier installation:** V1.0 verified a native stdio test harness (31 tools, protocol `2025-06-18`) and real Codex CLI synthetic edit/read-back/undo regression; full multi-client retests were not repeated for V1.1.0.
+- **Not yet verified:** branded client matrix (including Claude Code), full live paid-provider stress tests, code signing, and clean multi-machine Windows 10/11 matrices.
 - **Transport boundary:** this release supports same-machine Windows stdio, not remote HTTPS MCP or a macOS installer.
 
 ## Generation and fees
 
-Configure your own generation service account. Enter keys in the local dialog. Check the model, recipient, files, and possible charges before approving generation or uploads in the workbench. Pricing, quotas, and service availability depend on your account. If a submission result is unknown, check the original task before sending another one.
+Configure your own generation service account. Enter keys in the local dialog (encrypted via Windows DPAPI). Check the model, recipient, files, and possible charges before approving generation or uploads in the workbench. Pricing, quotas, and service availability depend on your account. If a submission result is unknown, check the original task before sending another one.
 
 ## Verification
 
-The Windows candidate task UI was tested in an isolated Electron instance with synthetic projects. Installation and local startup are documented in `VERIFICATION.md` in the archive. Live providers, real Stable Diffusion generation, clean Windows 10 and 11 systems, and some clients remain unverified. The installer targets Windows and MCP access is local stdio. The reported full-window freeze has not been reproduced.
+V1.1.0 passed TypeScript typechecking, Vite production builds, automated regression suites (`ui-v2-contracts`, `audit-fixes-20261129`, `bugfix-regression-20261128`, `legacy-consent-redaction`, `task-settings`, `sd-webui-local`, etc.), zero-leak redaction scans, and clean-directory `INSTALL.ps1 -Action Install/Verify` checks. See `VERIFICATION.md` in the archive. Live paid-provider stress testing, real Stable Diffusion generation, code signing, and clean Windows 10/11 machine matrices remain unverified.
 
 ## License
 

@@ -20,7 +20,7 @@ export function compactImageSelection({mode,selections=[],parameters,edit}){cons
 function ownsCurrentImage(g,p){const n=g.nodes.find(n=>n.id===p.assetNodeId),m=g.mediaVersions[p.mediaVersionId];if(!n||!m||m.type!=='image'||m.sha256!==p.contentSha256)return false;if(n.kind==='asset.image')return typeof m.assetId==='string'&&!!m.assetId&&!m.resultId&&n.payload.assetId===m.assetId&&n.payload.mediaVersionId===p.mediaVersionId;if(n.kind==='generate.image'&&typeof m.resultId==='string'&&m.resultId&&n.payload.selectedResultId===m.resultId){const r=g.results[m.resultId];return !!r?.acceptance&&r.mediaStatus==='ready'&&r.producerNodeId===n.id&&r.mediaVersionId===p.mediaVersionId;}return false;}
 export function validateCurrentImageSelection(g,nodeId,v){validateImageSelection(v);if(v.mode!=='TEXT_TO_IMAGE'&&!v.selections.length||v.mode==='LAYER_DECOMPOSITION'&&v.selections.length!==1||v.mode==='INTERACTIVE_EDIT'&&!v.edit?.marks.length)fail('BP_IMAGE_INPUT');for(const p of v.selections)if(!ownsCurrentImage(g,p))fail('BP_MEDIA_VERSION_CHANGED');return v;}
 export function imageSelectionUi(g,nodeId,materials=[]){const n=g.nodes.find(n=>n.id===nodeId),v=n?.payload.imageInputSelection;if(!v)return {mode:'TEXT_TO_IMAGE',picks:[],parameters:null,edit:null};validateImageSelection(v);const picks=v.selections.map(p=>{const r=materials.find(m=>imageIdentity(m.imageReference)===imageIdentity(p))?.imageReference;return r?{...r,sequenceIndex:p.sequenceIndex}:{...p,unavailable:true};});const edit=v.edit?{...(picks.find(p=>imageIdentity(p)===imageIdentity(v.edit))??v.edit),marks:structuredClone(v.edit.marks)}:null;return {...structuredClone(v),picks,edit};}
-export function modelChoice(config,id){const route=config.routings.find(r=>r.routingId===id);if(!route)return null;const model=config.models.find(m=>m.modelId===route.modelId),connection=config.connections.find(c=>c.connectionId===route.connectionId);if(!model||!connection)return null;const aliases=config.connections.filter(c=>c.displayName===connection.displayName&&c.region===connection.region).map(c=>c.connectionId).sort(),connectionLabel=(connection.displayName??'')+(aliases.length>1?' #'+(aliases.indexOf(connection.connectionId)+1):'');return {route,model,connection,connectionLabel,binding:{version:1,routingId:id,modelId:model.modelId,connectionId:connection.connectionId,inputKind:connection.protocolId==='p1-01-BP.V'?'byteplus-video':connection.protocolId==='p1-01-BP.I'?'byteplus-image':'provider'},label:[model.displayName,connectionLabel,connection.region].filter(Boolean).join(' · ')};}
+export function modelChoice(config,id){const route=config.routings.find(r=>r.routingId===id);if(!route)return null;const model=config.models.find(m=>m.modelId===route.modelId),connection=config.connections.find(c=>c.connectionId===route.connectionId);if(!model||!connection)return null;const aliases=config.connections.filter(c=>c.displayName===connection.displayName&&c.region===connection.region).map(c=>c.connectionId).sort(),connectionLabel=(connection.displayName??'')+(aliases.length>1?' #'+(aliases.indexOf(connection.connectionId)+1):''),region=connection.region&&connection.region!=='UNKNOWN'?connection.region:'';return {route,model,connection,connectionLabel,binding:{version:1,routingId:id,modelId:model.modelId,connectionId:connection.connectionId,inputKind:connection.protocolId==='p1-01-BP.V'?'byteplus-video':connection.protocolId==='p1-01-BP.I'?'byteplus-image':'provider'},label:[model.displayName,connectionLabel,region].filter(Boolean).join(' · ')};}
 
 export function trimImageSelection(v,keep){if(!v)return v;const selections=v.selections.filter(keep).map((p,i)=>({...p,sequenceIndex:i})),edit=v.edit&&selections.some(p=>imageIdentity(p)===imageIdentity(v.edit))?v.edit:undefined;const next={...v,selections};if(edit)next.edit=edit;else delete next.edit;return next;}
 
@@ -33,3 +33,38 @@ export function taskSettingsKey(n){return JSON.stringify([n?.payload.taskModel,n
 // One task snapshot carries inherited user defaults and explicit edits separately, so
 // the existing adapter can preserve its default/override semantics (e.g. BFL sizes).
 export function providerTaskValues(cap,defaults={},overrides={},dimensionMode){const inherited=structuredClone(defaults),explicit=structuredClone(overrides);if(dimensionMode==='custom'){for(const k of ['resolution','aspect_ratio']){delete inherited[k];delete explicit[k];}}else if(dimensionMode==='preset'){for(const k of ['width','height']){delete inherited[k];delete explicit[k];}}const values={...cap?.defaults,...inherited,...explicit};if(dimensionMode==='custom'){delete values.resolution;delete values.aspect_ratio;}else if(dimensionMode==='preset'){delete values.width;delete values.height;}return {defaults:inherited,overrides:explicit,values};}
+
+// Derive default provider mode and image selections from wired canvas ports
+// (firstFrame / lastFrame / reference) so canvas wiring directly drives generation.
+const REF_EDGE_ROLES=new Set(['reference','product','character','scene','style','studio']);
+export function providerSelectionFromGraph(g,nodeId,routeCaps=null){
+ const n=g?.nodes?.find(x=>x.id===nodeId);
+ if(!n||!n.kind?.startsWith('generate.'))return {recommendedMode:null,selectionsByMode:{},wiredAssetIds:[],hasWiredImages:false,signature:''};
+ const isImage=n.kind==='generate.image';
+ const edges=(g.edges??[]).filter(e=>e.target?.nodeId===nodeId&&e.binding?.mediaRef?.mediaVersionId).sort((a,b)=>(a.inputOrder??0)-(b.inputOrder??0)||String(a.id).localeCompare(String(b.id)));
+ const toPick=(e,role)=>{const mid=e.binding.mediaRef.mediaVersionId,m=g.mediaVersions?.[mid];if(!m||m.type!=='image'||!/^[a-f0-9]{64}$/.test(m.sha256??''))return null;const p={assetNodeId:e.source.nodeId,mediaVersionId:mid,contentSha256:m.sha256,role,sequenceIndex:0};return ownsCurrentImage(g,p)?p:null;};
+ let firstFrame=null,lastFrame=null;
+ const refs=[],seenRef=new Set(),sigParts=[],wiredIds=new Set();
+ for(const e of edges){
+  if(e.role==='firstFrame'){const p=toPick(e,'FIRST_FRAME');if(p&&!firstFrame){firstFrame=p;wiredIds.add(p.assetNodeId);sigParts.push('F:'+p.assetNodeId+':'+p.mediaVersionId);}}
+  else if(e.role==='lastFrame'){const p=toPick(e,'LAST_FRAME');if(p&&!lastFrame){lastFrame=p;wiredIds.add(p.assetNodeId);sigParts.push('L:'+p.assetNodeId+':'+p.mediaVersionId);}}
+  else if(REF_EDGE_ROLES.has(e.role)){const p=toPick(e,'REFERENCE');if(p&&!seenRef.has(p.assetNodeId)){seenRef.add(p.assetNodeId);refs.push({...p,sequenceIndex:refs.length});wiredIds.add(p.assetNodeId);sigParts.push('R:'+p.assetNodeId+':'+p.mediaVersionId);}}
+ }
+ const allow=m=>!routeCaps||Object.hasOwn(routeCaps,m);
+ const selectionsByMode={};
+ if(isImage){
+  const all=[...refs,...[firstFrame,lastFrame].filter(Boolean).filter(p=>!seenRef.has(p.assetNodeId))].map((p,i)=>({...p,role:'REFERENCE',sequenceIndex:i}));
+  if(all.length)selectionsByMode.IMAGE_REFERENCE=all;
+  return {recommendedMode:all.length&&allow('IMAGE_REFERENCE')?'IMAGE_REFERENCE':null,selectionsByMode,wiredAssetIds:[...wiredIds],hasWiredImages:all.length>0,signature:sigParts.join('|')};
+ }
+ if(firstFrame)selectionsByMode.FIRST_FRAME=[{...firstFrame,sequenceIndex:0}];
+ if(firstFrame||lastFrame)selectionsByMode.FIRST_LAST_FRAME=[firstFrame,lastFrame].filter(Boolean).map((p,i)=>({...p,sequenceIndex:i}));
+ const multi=refs.length?refs:[firstFrame,lastFrame].filter(Boolean).map((p,i)=>({...p,role:'REFERENCE',sequenceIndex:i}));
+ if(multi.length)selectionsByMode.MULTI_REFERENCE=multi;
+ let recommendedMode=null;
+ if(firstFrame&&lastFrame&&allow('FIRST_LAST_FRAME'))recommendedMode='FIRST_LAST_FRAME';
+ else if(firstFrame&&allow('FIRST_FRAME'))recommendedMode='FIRST_FRAME';
+ else if(refs.length&&allow('MULTI_REFERENCE'))recommendedMode='MULTI_REFERENCE';
+ else if(refs.length===1&&allow('FIRST_FRAME')){recommendedMode='FIRST_FRAME';selectionsByMode.FIRST_FRAME=[{...refs[0],role:'FIRST_FRAME',sequenceIndex:0}];}
+ return {recommendedMode,selectionsByMode,wiredAssetIds:[...wiredIds],hasWiredImages:wiredIds.size>0,signature:sigParts.join('|')};
+}

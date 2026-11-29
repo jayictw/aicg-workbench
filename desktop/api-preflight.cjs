@@ -15,6 +15,10 @@ function diagnostic(cap,code,fieldPath,extra={}){
 function signature(bytes){
  if(bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return 'image/png';
  if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return 'image/jpeg';
+ if(bytes.length>=12&&bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP'){
+  if(bytes.length>=21&&bytes.toString('ascii',12,16)==='VP8X'&&(bytes[20]&2))return null;
+  return 'image/webp';
+ }
  return null;
 }
 async function prepareRequest({plan,input,capability:cap,savedDefaults={},overrides={}},{readAsset,inspectAsset,serialize}={}){
@@ -56,7 +60,7 @@ async function prepareRequest({plan,input,capability:cap,savedDefaults={},overri
   if(!Buffer.isBuffer(source?.bytes)||!source.bytes.length)return fail('INPUT_DECODE',field);
   // Snapshot bytes once; decoder must attest to this exact snapshot via SHA/size.
   const bytes=Buffer.from(source.bytes),mime=signature(bytes),ext=typeof source.filename==='string'?path.extname(source.filename).toLowerCase():'';
-  const extensionMime={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg'}[ext];
+  const extensionMime={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp'}[ext];
   if(!mime||extensionMime!==mime||source.mime!==mime||!media.mimes.includes(mime))return fail('INPUT_MIME',field);
   totalBytes+=bytes.length;
   if(bytes.length>media.maxBytes||totalBytes>media.totalBytes)return fail('INPUT_BYTES',field);

@@ -1,4 +1,3 @@
-import {TaskSettings} from './TaskSettings';
 import {ui,useUiLocale} from '../shared/ui-locale.mjs';
 import {isCanvasDragTarget} from '../shared/canvas-drag.mjs';
 import {runStateLabel} from '../shared/generation-label.mjs';
@@ -10,6 +9,7 @@ import {Handle,Position,type NodeProps} from '@xyflow/react';
 import {Image as ImageIcon,Film,Music,FileText,Sparkles,Pencil,Play,Layers,X,Check,Maximize2} from 'lucide-react';
 import {effectiveInput,textRecord} from '../shared/core.mjs';
 type Any=Record<string,any>;
+const taskModeLabels:Any={TEXT_TO_IMAGE:'文字生图',IMAGE_REFERENCE:'参考图生图',TEXT_TO_VIDEO:'文字生视频',FIRST_FRAME:'首帧生视频',FIRST_LAST_FRAME:'首尾帧生视频',MULTI_REFERENCE:'多参考图生视频',VIDEO_REFERENCE:'参考视频'};
 const names:Any={prompt:'文字',reference:'图像参考',firstFrame:'首帧',lastFrame:'尾帧',videoRef:'视频参考',audioRef:'声音参考',media:'媒体',text:'文字',producer:'来源'};
 const modes:Any={inline:'只用框内提示词',external:'只用外部文字','external-then-inline':'外部文字 → 框内提示词','inline-then-external':'框内提示词 → 外部文字'};
 const stateNames:Any={running:'任務進行中',succeeded:'任務完成',failed:'任務失敗',cancelled:'已停止',submissionUnknown:'狀態未知'};
@@ -28,7 +28,7 @@ export const CanvasNode=memo(function CanvasNode({data,selected}:NodeProps){useU
   {(isVideo&&isGen&&<VideoProgress progress={d.videoProgress} run={run} onStop={()=>d.action({type:'run.cancel',runId:run.id})} onResume={()=>d.queryRun(run.id)}/>)}
   {(reviews.length>0||n.dependencyIssues.length>0||run?.state==='failed'||run?.state==='submissionUnknown')&&<button className="node-review nodrag" onClick={()=>d.inspect('inputs')}>{reviews.length||n.dependencyIssues.length ? (String(reviews.length+n.dependencyIssues.length)+" "+ui("项依赖待复核")) : ui(runStateLabel(run))}<span>{ui("查看")}</span></button>}
   {ports.map((p:Any)=>{const i=inputs.findIndex((x:Any)=>x.id===p.id),incoming=g.edges.filter((e:Any)=>e.target.portId===p.id),top=p.direction==='out'?'50%':inputs.length===1?'50%':String(26+i*(58/Math.max(1,inputs.length-1)))+'%';return <div key={p.id} className={'node-port nodrag '+p.direction+(incoming.length?' connected':'')} style={{top}} data-port-id={p.id} data-node-id={n.id}><Handle id={p.id} type={p.direction==='in'?'target':'source'} position={p.direction==='in'?Position.Left:Position.Right} data-port-id={p.id} data-node-id={n.id} aria-label={(String(n.humanCode)+" "+String(ui(names[p.key]))+" "+String(ui(p.direction==='in'?'输入':'输出')))} className={'port-'+p.type}/><span className="port-caption">{ui(names[p.key])}{incoming.length>1 ? (' ×'+incoming.length) : ''}</span></div>;})}
-  {isGen&&selected&&<div className="task-card-settings nodrag nowheel"><TaskSettings compact g={g} nodeId={n.id} disabled={d.busy||!!d.inline||d.contentLocked} onApply={d.action} onDraft={(id:string,v:boolean)=>d.markDraft('task-input:'+id,v)} openPrompt={()=>d.openPrompt(n.id)}/></div>}
+  {isGen&&(()=>{const sel=n.payload.providerInputSelection??n.payload.videoInputSelection??n.payload.imageInputSelection,p={...sel?.defaults,...sel?.parameters},parts=[sel?.mode?ui(taskModeLabels[sel.mode]??sel.mode):null,p.aspect_ratio??p.ratio,p.duration?String(p.duration)+'s':null,p.resolution].filter(Boolean);if(!parts.length&&!d.hasCardDraft&&!selected)return null;return <div className="task-card-summary" data-canvas-drag-surface><span>{parts.length?parts.join(' · '):ui('在下方创作栏设置参数')}</span>{d.hasCardDraft&&<span className="card-draft-tag">{ui('未应用')}</span>}</div>;})()}
   {d.inline&&<div className="inline-prompt nodrag nowheel" onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(['Enter',' '].includes(e.key))e.stopPropagation();}} role="group" aria-label={(n.humanCode+" "+ui("快捷提示词编辑"))}><div><b>{ui("框内提示词")}</b><button aria-label={ui("取消框内编辑")} onClick={d.cancelPrompt}><X size={14}/></button></div><textarea autoFocus aria-label={(n.humanCode+" "+ui("框内提示词"))} rows={4} maxLength={32000} value={d.inline.text} onChange={e=>d.changePrompt(e.target.value)}/><footer><small>{ui("完整原文 ·")+" "}{d.inline.text.length}/32000</small><button onClick={d.cancelPrompt}>{ui("取消")}</button><button className="primary" disabled={d.busy} onClick={d.confirmPrompt}><Check size={13}/>{ui("确认提示词")}</button></footer></div>}
  </article>;
 });

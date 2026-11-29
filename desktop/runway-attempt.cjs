@@ -6,7 +6,7 @@ const hash=v=>crypto.createHash('sha256').update(canonical(v)).digest('hex');
 const fail=code=>{throw Object.assign(Error(code),{code});};
 const scope=c=>({connectionId:c.connectionId,providerId:c.providerId,baseUrl:c.baseUrl,protocolId:c.protocolId,protocolVersion:c.protocolVersion,region:c.region,authType:c.authType});
 class RunwayAttempt{
- constructor({root,identity,provider,authorize,readAsset,inspectAsset}){this.root=root;this.journal=new BytePlusJournal(root,identity);this.provider=provider;this.authorize=authorize;this.ports={readAsset,inspectAsset};this.confirmations=new RequestConfirmations();this.previews=new Map();this.active=false;}
+ constructor({root,identity,provider,authorize,readAsset,inspectAsset,onUpdate}){this.root=root;this.journal=new BytePlusJournal(root,identity);this.provider=provider;this.authorize=authorize;this.onUpdate=typeof onUpdate==='function'?onUpdate:()=>{};this.ports={readAsset,inspectAsset};this.confirmations=new RequestConfirmations();this.previews=new Map();this.active=false;}
  async preview(config,req,context,defaults){
   if(this.active)return {ok:false,code:'ONE_TASK_AT_A_TIME'};
   // Only the latest preview in this connection may retain encoded image bytes.
@@ -41,7 +41,8 @@ class RunwayAttempt{
     const definitive=e.code==='RUNWAY_HTTP'&&[400,401,403,404,422,429].includes(e.httpStatus);
     this.journal.change(operationId,{state:definitive?'failed':'submissionUnknown',diagnostics:this.error(e),remoteStatus:null});
    }
-   return this.view(this.journal.query(operationId));
+   const row=this.journal.query(operationId);try{this.onUpdate(this.view(row),row.owner);}catch{}
+   return this.view(row);
   }finally{this.active=false;}
  }
  error(e){return {code:/^RUNWAY_[A-Z_]+$/.test(e?.code??'')?e.code:'RUNWAY_FAILED',httpStatus:Number.isInteger(e?.httpStatus)?e.httpStatus:null,providerCode:e?.providerCode??null,requestId:e?.requestId??null};}
@@ -74,7 +75,8 @@ class RunwayAttempt{
     try{const result=await this.provider.download(a.taskId,path.join(this.root,'results'),a.plan.mediaKind,a.plan.summary.parameters);this.journal.change(operationId,{state:'succeeded',result,downloadPending:false});}
     catch(e){this.journal.change(operationId,{downloadPending:true,diagnostics:this.error(e)});}
    }
-   return this.view(this.journal.query(operationId));
+   const row=this.journal.query(operationId);try{this.onUpdate(this.view(row),row.owner);}catch{}
+   return this.view(row);
   }finally{this.active=false;}
  }
 }

@@ -1,0 +1,411 @@
+import React, { memo, useEffect, useState } from 'react';
+import { Handle, Position, type NodeProps } from '@xyflow/react';
+import {
+  Image as ImageIcon,
+  Film,
+  Music,
+  FileText,
+  Pencil,
+  Layers,
+  Maximize2,
+  MoreHorizontal,
+  Check,
+  X
+} from 'lucide-react';
+import { ui, useUiLocale } from '../../shared/ui-locale.mjs';
+import { isCanvasDragTarget } from '../../shared/canvas-drag.mjs';
+import { runStateLabel } from '../../shared/generation-label.mjs';
+import { textRecord } from '../../shared/core.mjs';
+import { CardVideo } from '../../src/CardVideo';
+import { CompositionNode } from '../../src/CompositionNode';
+import { VideoProgress } from '../../src/VideoProgress';
+import { MODE_LABELS, ROLE_LABELS_ZH, type Any } from '../api';
+
+const kindIcon = (kind: string, size = 14) =>
+  kind.includes('video') ? (
+    <Film size={size} />
+  ) : kind.includes('audio') ? (
+    <Music size={size} />
+  ) : kind.includes('image') ? (
+    <ImageIcon size={size} />
+  ) : (
+    <FileText size={size} />
+  );
+
+export function V2Media({
+  type,
+  url,
+  name,
+  cardPreview = false
+}: {
+  type: string;
+  url: string;
+  name: string;
+  cardPreview?: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [url]);
+
+  if (failed) {
+    return (
+      <div className="v2-node-empty" role="alert">
+        <strong>媒体暂时无法读取</strong>
+        <small>请检查原文件或重新定位</small>
+      </div>
+    );
+  }
+  if (type === 'image') {
+    return <img src={url} alt={name} draggable={false} onError={() => setFailed(true)} />;
+  }
+  if (type === 'video' && cardPreview) {
+    return <CardVideo src={url} name={name} onError={() => setFailed(true)} />;
+  }
+  if (type === 'video') {
+    return (
+      <video
+        className="nodrag nowheel"
+        src={url}
+        controls
+        preload="metadata"
+        aria-label={name}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return (
+    <audio
+      className="nodrag nowheel"
+      src={url}
+      controls
+      preload="metadata"
+      aria-label={name}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: NodeProps) {
+  useUiLocale(React);
+  const d = data as Any;
+  const n = d.node;
+  if (n.kind === 'compose.video') {
+    return <CompositionNode data={d} selected={selected} />;
+  }
+
+  const g = d.graph;
+  const isGen = n.kind.startsWith('generate.');
+  const isVideo = n.kind.includes('video');
+  const isText = ['text', 'prompt'].includes(n.kind);
+  const r = g.results[n.payload.previewResultId];
+  const mid = isGen ? r?.mediaVersionId : n.payload.mediaVersionId;
+  const m = g.mediaVersions[mid];
+  const run = g.runs[n.payload.latestRunId];
+  const reviews = g.reviews[n.id] ?? [];
+  const versions = Object.values(g.results).filter((x: any) => x.producerNodeId === n.id);
+  const ports = n.ports.filter((p: Any) => p.key !== 'produces' && p.key !== 'producer');
+  const inputs = ports.filter((p: Any) => p.direction === 'in');
+
+  let textContent = '';
+  if (isText) {
+    try {
+      textContent = textRecord(g, n, n.payload.currentTextVersionId).text;
+    } catch {
+      textContent = '文字版本缺失';
+    }
+  }
+
+  const kindText = isGen
+    ? isVideo
+      ? '视频分镜'
+      : '图片任务'
+    : isText
+      ? '文本'
+      : n.kind.startsWith('output.')
+        ? '输出'
+        : '素材';
+
+  // Compact summary string for generation cards
+  const sel =
+    n.payload.providerInputSelection ??
+    n.payload.videoInputSelection ??
+    n.payload.imageInputSelection;
+  const params = { ...sel?.defaults, ...sel?.parameters };
+  const summaryParts = [
+    sel?.mode ? MODE_LABELS[sel.mode] ?? sel.mode : null,
+    params.aspect_ratio ?? params.ratio,
+    params.duration ? `${params.duration}s` : null,
+    params.resolution
+  ].filter(Boolean);
+
+  return (
+    <article
+      className={
+        'v2-node ' +
+        (selected ? 'is-selected ' : '') +
+        (isGen ? 'task-node' : 'source-node')
+      }
+      data-canvas-node-id={n.id}
+      aria-label={`${n.humanCode}｜${n.label}`}
+    >
+      {/* Floating compact top toolbar on selection */}
+      {selected && (
+        <div className="v2-node-actions nodrag nowheel">
+          {isGen ? (
+            <>
+              <button
+                type="button"
+                disabled={d.hasDraft}
+                onClick={() => d.inspect('versions')}
+                title="查看历史版本与来源"
+              >
+                <Layers size={12} />
+                <span>{versions.length ? `${versions.length} 版本` : '详情'}</span>
+              </button>
+            </>
+          ) : isText ? (
+            <button type="button" onClick={() => d.editText(n.id)}>
+              <Pencil size={12} />
+              <span>编辑文字</span>
+            </button>
+          ) : (
+            <button type="button" onClick={() => d.inspect('inputs')}>
+              <Layers size={12} />
+              <span>关联</span>
+            </button>
+          )}
+          {m && (
+            <button
+              type="button"
+              aria-label={`${n.humanCode} 放大预览`}
+              onClick={() => d.view(n.id, r?.id ?? null, mid)}
+            >
+              <Maximize2 size={12} />
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={`${n.humanCode} 更多操作`}
+            onClick={d.openQuickMenu}
+          >
+            <MoreHorizontal size={13} />
+          </button>
+        </div>
+      )}
+
+      {/* Card Header */}
+      <header className="v2-node-head" data-canvas-drag-surface>
+        <span className="v2-node-code">
+          {kindIcon(n.kind, 13)}
+          <span>{n.humanCode}</span>
+        </span>
+        <span className="v2-node-kind">{kindText}</span>
+      </header>
+
+      {/* Media / Text Body */}
+      {isText ? (
+        <div className="v2-node-text" data-canvas-drag-surface>
+          {textContent || '双击输入提示词或脚本文本…'}
+        </div>
+      ) : m ? (
+        <div
+          className="v2-node-media"
+          data-canvas-drag-surface={m.type === 'image' ? true : undefined}
+          onPointerDownCapture={e => {
+            if (
+              m.type === 'audio' &&
+              e.pointerType === 'mouse' &&
+              e.button === 0 &&
+              e.isPrimary &&
+              isCanvasDragTarget(e.target)
+            ) {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }
+          }}
+        >
+          {d.issue ? (
+            <div className="v2-node-empty">
+              <strong>媒体文件缺失</strong>
+              <small>请重新定位原文件</small>
+            </div>
+          ) : (
+            <V2Media
+              cardPreview
+              type={m.type}
+              url={'canvas://media/' + mid}
+              name={`${n.humanCode} ${n.label}`}
+            />
+          )}
+        </div>
+      ) : (
+        <div className="v2-node-media" data-canvas-drag-surface>
+          <div className="v2-node-empty">
+            {kindIcon(n.kind, 24)}
+            <strong>{isVideo ? '视频分镜框' : '图片创作框'}</strong>
+            <small>
+              {isGen
+                ? selected
+                  ? '在下方创作条输入画面描述'
+                  : '点击卡片即可在下方创作'
+                : '等待输出'}
+            </small>
+          </div>
+        </div>
+      )}
+
+      {/* Card Footer */}
+      <footer className="v2-node-foot" data-canvas-drag-surface>
+        <strong title={n.label}>{n.label}</strong>
+        <span>
+          {isGen
+            ? run?.state === 'running'
+              ? '生成中…'
+              : r
+                ? `v${versions.findIndex((x: any) => x.id === r.id) + 1}`
+                : '待生成'
+            : m?.type === 'video' && m.durationMs
+              ? `${(m.durationMs / 1000).toFixed(1)}s`
+              : isText
+                ? '文本'
+                : '参考'}
+        </span>
+      </footer>
+
+      {/* Compact 1-Line Task Summary */}
+      {isGen && (summaryParts.length > 0 || d.hasCardDraft) && (
+        <div className="v2-node-summary" data-canvas-drag-surface>
+          <span>{summaryParts.length ? summaryParts.join(' · ') : '已选中 · 在下方微调'}</span>
+          {d.hasCardDraft && <span className="v2-node-draft-tag">有改动</span>}
+        </div>
+      )}
+
+      {/* Video Generation Progress */}
+      {isVideo && isGen && (
+        <VideoProgress
+          progress={d.videoProgress}
+          run={run}
+          onStop={() => d.action({ type: 'run.cancel', runId: run.id })}
+          onResume={() => d.queryRun(run.id)}
+        />
+      )}
+
+      {/* Dependency / Failure Badge */}
+      {(reviews.length > 0 ||
+        n.dependencyIssues.length > 0 ||
+        run?.state === 'failed' ||
+        run?.state === 'submissionUnknown') && (
+        <button
+          type="button"
+          className="nodrag"
+          style={{
+            width: 'calc(100% - 16px)',
+            margin: '0 8px 8px',
+            minHeight: 28,
+            fontSize: 11.5,
+            background: 'var(--v2-warn-soft)',
+            color: 'var(--v2-warn)',
+            borderColor: 'transparent',
+            justifyContent: 'space-between'
+          }}
+          onClick={() => d.inspect('inputs')}
+        >
+          <span>
+            {reviews.length || n.dependencyIssues.length
+              ? `${reviews.length + n.dependencyIssues.length} 项来源变化待查看`
+              : ui(runStateLabel(run))}
+          </span>
+          <span>查看 →</span>
+        </button>
+      )}
+
+      {/* Ports */}
+      {ports.map((p: Any) => {
+        const idx = inputs.findIndex((x: Any) => x.id === p.id);
+        const incoming = g.edges.filter((e: Any) => e.target.portId === p.id);
+        const top =
+          p.direction === 'out'
+            ? '50%'
+            : inputs.length === 1
+              ? '50%'
+              : `${24 + idx * (56 / Math.max(1, inputs.length - 1))}%`;
+        return (
+          <div
+            key={p.id}
+            className={'v2-port nodrag ' + p.direction + (incoming.length ? ' connected' : '')}
+            style={{ top }}
+            data-port-id={p.id}
+            data-node-id={n.id}
+          >
+            <Handle
+              id={p.id}
+              type={p.direction === 'in' ? 'target' : 'source'}
+              position={p.direction === 'in' ? Position.Left : Position.Right}
+              data-port-id={p.id}
+              data-node-id={n.id}
+              aria-label={`${n.humanCode} ${ROLE_LABELS_ZH[p.key] ?? p.key} ${p.direction === 'in' ? '输入' : '输出'}`}
+            />
+            <span className="v2-port-label">
+              {ROLE_LABELS_ZH[p.key] ?? p.key}
+              {incoming.length > 1 ? ` ×${incoming.length}` : ''}
+            </span>
+          </div>
+        );
+      })}
+
+      {/* Optional Inline Prompt Quick-Edit Popover */}
+      {d.inline && (
+        <div
+          className="nodrag nowheel"
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 8px)',
+            left: 0,
+            right: 0,
+            zIndex: 20,
+            background: 'var(--v2-surface-solid)',
+            border: '1px solid var(--v2-border-strong)',
+            borderRadius: 14,
+            padding: 10,
+            boxShadow: 'var(--v2-shadow-md)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8
+          }}
+          onClick={e => e.stopPropagation()}
+          onMouseDown={e => e.stopPropagation()}
+          onKeyDown={e => {
+            if (['Enter', ' '].includes(e.key)) e.stopPropagation();
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong style={{ fontSize: 12 }}>编辑提示词</strong>
+            <button type="button" className="v2-ghost" style={{ minHeight: 24, padding: 2 }} onClick={d.cancelPrompt}>
+              <X size={14} />
+            </button>
+          </div>
+          <textarea
+            autoFocus
+            rows={4}
+            maxLength={32000}
+            value={d.inline.text}
+            onChange={e => d.changePrompt(e.target.value)}
+          />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+            <button type="button" style={{ minHeight: 28, fontSize: 12 }} onClick={d.cancelPrompt}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="v2-primary"
+              style={{ minHeight: 28, fontSize: 12 }}
+              disabled={d.busy}
+              onClick={d.confirmPrompt}
+            >
+              <Check size={13} />
+              <span>确认</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+});

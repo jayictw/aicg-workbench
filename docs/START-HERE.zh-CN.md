@@ -1,31 +1,30 @@
-# 开始使用 AICG
+# 开始使用 AICG Workbench（V1.1.0）
 
-1. 解压安装包，先看依赖检查，再运行安装脚本。保留默认独立资料目录，不覆盖旧版或原资料。应用自带 Electron 等自身组件；FFmpeg 等第三方工具需用户按 DEPENDENCIES 说明自行安装，缺失时本地画布仍可打开，受影响功能有明确提示，不暗中下载。
-2. 启动工作台。先建立测试项目、导入一张自己的测试图；不要把正式资料、Key 或真实项目交给不信任的 Agent。
-3. 设置 → 模型连接：用户本人配置模型／Endpoint；Key 只在本机原生窗口输入。我们没有执行真付费生成测试。生成时核对接收方、素材和费用风险，再由人批准。
-4. 设置 → Agent 与 MCP 连接：为实际使用的客户端建立连接，选权限和范围。要操作完整功能可选完整工作台操作；整库保存需整库授权，付费确认仍独立。
-5. 用运行在同一台 Windows 电脑上的 CLI，填入工作台生成的 stdio 配置。详情见 MCP-CLIENT-GUIDE.zh-CN.md。
-6. 把包内 AGENT-GUIDE.zh-CN.md 交给 Agent，先要求它读状态／测试项目／未保存画布，再做一笔提示词修改、读回、撤销。不要先生成或传正式图片。需要完整流程时再导入合成素材、配置任务、由真人确认实际调用（开发 Mock 证据不表示设置中可新增 Mock 平台）、保存、排序及本地合并。
-7. 卸载程序与删除资料分开。先备份；保留资料即可重装重开。不必清空工程或重新安装才能检查外部依赖。
+1. 解压安装包，先核对 `SHA256SUMS.txt` 并查看依赖说明，再运行安装脚本。请保持「程序目录」和「资料目录」相互独立，不覆盖旧版或原资料。应用自带 Electron 与自有 MCP 桥（`AICG-MCP.exe`）；FFmpeg 等第三方工具需按 `DEPENDENCIES.md` 自行安装，缺失时本地画布仍可正常打开，受影响功能会给出清晰提示，绝不暗中下载。
+2. 运行程序目录中的 `START-AICG.cmd` 启动工作台。顶栏支持一键切换 **暗色磨砂（LibTV 风格）** 与 **浅色画室（Lovart 风格）**。建议先建一个测试项目、拖入测试图片体验流程，不要把正式资料或 Key 交给不信任的 Agent。
+3. **30 秒配置模型**：点击顶栏「设置 → 创作引擎」，按品牌卡片选择模型服务并填入连接；API Key 仅在本机原生窗口加密输入。每次真实生成或上传前都会展示模型、接收方、素材与参数摘要，须由你本人点击确认才会发出请求。
+4. **画布与底部创作栏**：拖入图片/视频后直接连线到图片/视频分镜框，点击分镜框即可在底部悬浮创作栏中编辑提示词、查看/增删参考图缩略图、按所选模型动态切换比例/时长/分辨率（底部增删参考图会自动与画布连线同步，支持 `Ctrl+Z` 撤销）。左侧工具栏点击「摄影棚」可在 3D 场景中摆拍最多 4 个人偶并导出参考图到画布。
+5. **连接同机 AI 助手（MCP）**：点击顶栏「设置 → AI 助手」为当前项目或整个素材库建立连接与权限范围，并将生成好的本机 stdio 配置填入同一台 Windows 电脑上的 MCP 客户端（详见 `MCP-CLIENT-GUIDE.zh-CN.md`）。把包内 `AGENT-GUIDE.zh-CN.md` 交给 AI 助手后，建议先让它读状态、修改一条测试提示词并撤销，再开展协作。
+6. 卸载程序与删除资料完全分离：先保存并备份、正常关闭工作台再卸载，资料目录会完整保留；重装指向原资料目录即可继续原有项目。
 
-此包是供用户安装使用并验收的版本；实际测试与限制见 VERIFICATION.md。
+此包为 V1.1.0 Windows 开源预发布安装包；详细测试范围与边界见包内 `CLIENT-MATRIX.md` 和 `VERIFICATION.md`。
 
 ## 安装命令与外部工具
 
-在解压目录打开 Windows PowerShell（系统 5.1 可用）：
+在解压目录打开 Windows PowerShell（系统自带 5.1 即可）：
 
 ```powershell
-.\INSTALL.ps1 -PackageRoot "$PWD" -InstallRoot "$env:LOCALAPPDATA\Programs\AICG Workbench MCP" -DataRoot "$env:LOCALAPPDATA\AICG Workbench MCP"
+.\INSTALL.ps1 -InstallRoot "$env:LOCALAPPDATA\Programs\AICG Workbench MCP" -DataRoot "$env:LOCALAPPDATA\AICG Workbench MCP Data"
 ```
 
-可改为自己的两个独立绝对路径。首次安装请选择空目录；旧版请先备份并正常关闭，保留原资料。安装后运行程序目录中的 `START-AICG.cmd`。若系统策略阻止脚本，先交由本机管理员按组织政策处理；本指南不要求关闭安全策略。
+可替换为任意两个独立的本地绝对路径。首次安装请选择空目录；升级旧版请先备份并正常关闭旧窗口，保留原资料目录。安装完成后运行程序目录中的 `START-AICG.cmd` 启动。
 
-安装包内的 `DEPENDENCIES.md` 列出实际最低版本及官方来源。运行 `CHECK-DEPENDENCIES.ps1` 查看缺失；自行安装 FFmpeg/ffprobe 后可执行：
+安装包内的 `DEPENDENCIES.md` 列出了外部媒体工具的最低版本与官方来源。安装后在程序目录运行 `CHECK-DEPENDENCIES.ps1` 查看状态；自行安装 FFmpeg/ffprobe 后可执行：
 
 ```powershell
 .\CHECK-DEPENDENCIES.ps1 -Configure -FFmpegPath "C:\Tools\ffmpeg\bin\ffmpeg.exe" -FFprobePath "C:\Tools\ffmpeg\bin\ffprobe.exe"
 ```
 
-路径是示例，不会自动下载。没有 Codex、Node 或 PowerShell 7 也可使用本地工作台和自有 MCP 桥；客户端自行安装。Python 仅影响说明中列出的旧媒体路径。未配置工具时看检查结果，不必重装应用。
+路径为示例，请替换为本机实际路径（软件不会自动下载）。无需外部 Node、PowerShell 7 或 Codex 即可正常使用本地画布与自有 MCP 桥；Python 仅影响旧媒体校验路径。
 
-卸载前正常关闭应用，在程序目录运行 `REMOVE-AICG.ps1`，资料目录保留；需要彻底删除资料时由使用者另行备份及处理。不要删除旧工程来解决接入错误。
+卸载前请正常关闭应用，在程序目录运行 `REMOVE-AICG.ps1`，资料目录会自动保留。
