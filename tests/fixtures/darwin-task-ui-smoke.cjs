@@ -12,7 +12,7 @@ const editText = 'Synthetic Cmd shortcut edit';
 const discardedText = 'Synthetic edit that must not persist';
 const dock = '.v2-dock';
 const drawer = '.v2-side-drawer';
-const setupModal = '.v2-modal[aria-label="设置中心"]';
+const setupModal = '.v2-modal[data-v2-modal="setup"]';
 const confirmModal = '.v2-modal.is-compact';
 const modelSettings = 'dialog.api-settings[open]';
 
@@ -58,7 +58,7 @@ async function taskUiEvidence(win, { phase, invoke, projectTitle, imageLabel, vi
       selected:document.querySelectorAll('.react-flow__node.selected').length,
       dock:!!document.querySelector('.v2-dock'),
       drawer:!!document.querySelector('.v2-side-drawer'),
-      setupModal:!!document.querySelector('.v2-modal[aria-label="设置中心"]'),
+      setupModal:!!document.querySelector('.v2-modal[data-v2-modal="setup"]'),
       confirmModal:!!document.querySelector('.v2-modal.is-compact'),
       openDialogs:document.querySelectorAll('dialog[open]').length,
       dockPrompt:document.querySelector('.v2-dock-textarea')?.value ?? null
@@ -129,13 +129,13 @@ async function taskUiEvidence(win, { phase, invoke, projectTitle, imageLabel, vi
   const dockPromptEquals = text => wait('dock prompt equals ' + text, expected =>
     document.querySelector('.v2-dock-textarea')?.value === expected, text);
   const openSettings = async () => {
-    await click('.v2-topbar-right button', /设[置定]|Settings/.source);
+    await click('.v2-topbar-right button[data-v2-action="open-settings"]');
     await visible(setupModal);
   };
   const openDrafts = async () => {
     await openSettings();
-    await click(setupModal + ' .v2-modal-tabs button:first-child');
-    await click(setupModal + ' .v2-modal-body button', /高级模型管理/.source, false, true);
+    await click(setupModal + ' button[data-v2-tab="engines"]');
+    await click(setupModal + ' button[data-v2-action="open-legacy-models"]', null, false, true);
     await visible(modelSettings + ' nav button:last-child');
     await click(modelSettings + ' nav button', /custom and local connections/.source);
     await visible(modelSettings + ' form');
@@ -159,7 +159,7 @@ async function taskUiEvidence(win, { phase, invoke, projectTitle, imageLabel, vi
   }
   const video = await canvasNode(videoLabel);
   await click(video + ' .v2-node-head', null, true);
-  await visible(dock + ' select[aria-label="选择模型"]');
+  await visible(dock + ' select[data-v2-control="model-select"]');
   await visible(drawer, 0);
   const image = await canvasNode(imageLabel);
   await click(image + ' .v2-node-head', null, true);
@@ -180,21 +180,28 @@ async function taskUiEvidence(win, { phase, invoke, projectTitle, imageLabel, vi
   await visible(drawer + ' .generation-inspector');
   await click(drawer + ' .v2-side-drawer-head button');
   await visible(drawer, 0);
-  await visible(dock + ' select[aria-label="选择模型"]');
+  await visible(dock + ' select[data-v2-control="model-select"]');
 
   if (phase === 'save') {
     const before = await readTask();
     await change(dock + ' .v2-dock-textarea', discardedText);
-    await click(dock + ' .v2-dock-cta button', /^重置$/.source, false, true);
+    await click(dock + ' button[data-v2-action="reset-draft"]', null, false, true);
     await dockPromptEquals(originalPrompt);
     assert.deepEqual(await readTask(), before, 'A cancelled prompt changed persisted graph state');
 
     await openSettings();
-    await click(setupModal + ' .v2-modal-tabs button', /外观|通用/.source);
+    await click(setupModal + ' button[data-v2-tab="general"]');
     await visible(setupModal + ' .ui-language select');
     await change(setupModal + ' .ui-language select', 'en');
-    await wait('English language applied', () => document.documentElement.lang === 'en');
-    await click(setupModal + ' .v2-modal-head button[aria-label="关闭设置"]');
+    await wait('English language applied', () =>
+      document.documentElement.lang === 'en' &&
+      document.querySelector('.v2-modal[data-v2-modal="setup"] h2')?.innerText.trim() === 'Settings Center'
+    );
+    const setupEnText = await run(() => document.querySelector('.v2-modal[data-v2-modal="setup"]')?.innerText ?? '');
+    assert.ok(setupEnText.includes('Settings Center') && setupEnText.includes('Interface Language'));
+    assert.equal(/[\u4e00-\u9fff]/.test(setupEnText.replace(/简体中文|English/g, '')), false,
+      'Setup modal leaked CJK in English mode: ' + setupEnText);
+    await click(setupModal + ' button[data-v2-action="close-setup"]');
     await visible(setupModal, 0);
 
     await openDrafts();
@@ -209,6 +216,18 @@ async function taskUiEvidence(win, { phase, invoke, projectTitle, imageLabel, vi
     await capture('task-ui-save');
   } else {
     assert.equal(await run(() => document.documentElement.lang), 'en');
+    const enChrome = await run(() => ({
+      settingsBtn: document.querySelector('.v2-topbar-right button[data-v2-action="open-settings"]')?.innerText.trim(),
+      modelAria: document.querySelector('.v2-dock select[data-v2-control="model-select"]')?.getAttribute('aria-label'),
+      ctaText: document.querySelector('.v2-dock .v2-dock-cta button.v2-primary')?.innerText.trim(),
+      topbarText: document.querySelector('.v2-topbar')?.innerText ?? ''
+    }));
+    assert.equal(enChrome.settingsBtn, 'Settings');
+    assert.equal(enChrome.modelAria, 'Select model');
+    assert.equal(enChrome.ctaText, 'Generate Image');
+    assert.equal(/[\u4e00-\u9fff]/.test(enChrome.topbarText.split(projectTitle).join('')), false,
+      'TopBar leaked CJK in English mode: ' + enChrome.topbarText);
+
     assert.equal((await readTask()).prompt, originalPrompt);
     await openDrafts();
     await click(modelSettings + ' .api-body button', draftModel + ' · ' + draftName);
@@ -224,18 +243,20 @@ async function taskUiEvidence(win, { phase, invoke, projectTitle, imageLabel, vi
 
     // LibTvDock shows the seeded route, previews cleanly without sending, and cancels cleanly
     await wait('synthetic model option', (selector, id) => !!document.querySelector(selector)?.querySelector('option[value="'+id+'"]'),
-      dock+' select[aria-label="选择模型"]',routeId);
+      dock+' select[data-v2-control="model-select"]',routeId);
     const priorRuns = (await invoke('read')).graph.runs;
     await click(dock+' .v2-dock-cta button.v2-primary', null, false, true);
     await visible(confirmModal);
-    await click(confirmModal+' .v2-modal-foot button', /^取消$/.source, false, true);
+    const confirmHeading = await run(() => document.querySelector('.v2-modal.is-compact h2')?.innerText.trim());
+    assert.equal(confirmHeading, 'Confirm Image Generation');
+    await click(confirmModal+' button[data-v2-action="cancel-confirm"]', null, false, true);
     await visible(confirmModal, 0);
     assert.equal((await readTask()).route, routeId);
     assert.deepEqual((await invoke('read')).graph.runs, priorRuns, 'Preview cancellation created a run');
 
     // Edit prompt via LibTvDock, save only, then verify macOS Cmd+Z / Cmd+Shift+Z (rejecting Ctrl+Z)
     await change(dock+' .v2-dock-textarea', editText);
-    await click(dock+' .v2-dock-cta button', /仅保存/.source, false, true);
+    await click(dock+' button[data-v2-action="save-draft"]', null, false, true);
     await wait('saved prompt in graph', async (label, expected) => {
       const reply = await window.canvasAPI.read();
       const n = reply.ok && reply.value.graph.nodes.find(x => x.label === label && x.kind === 'generate.image');

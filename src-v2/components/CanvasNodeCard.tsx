@@ -19,7 +19,7 @@ import { textRecord } from '../../shared/core.mjs';
 import { CardVideo } from '../../src/CardVideo';
 import { CompositionNode } from '../../src/CompositionNode';
 import { VideoProgress } from '../../src/VideoProgress';
-import { MODE_LABELS, ROLE_LABELS_ZH, type Any } from '../api';
+import { modeLabel, roleLabel, type Any } from '../api';
 
 const kindIcon = (kind: string, size = 14) =>
   kind.includes('video') ? (
@@ -43,14 +43,15 @@ export function V2Media({
   name: string;
   cardPreview?: boolean;
 }) {
+  useUiLocale(React);
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [url]);
 
   if (failed) {
     return (
       <div className="v2-node-empty" role="alert">
-        <strong>媒体暂时无法读取</strong>
-        <small>请检查原文件或重新定位</small>
+        <strong>{ui('媒体暂时无法读取')}</strong>
+        <small>{ui('请检查原文件或重新定位')}</small>
       </div>
     );
   }
@@ -110,19 +111,19 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
     try {
       textContent = textRecord(g, n, n.payload.currentTextVersionId).text;
     } catch {
-      textContent = '文字版本缺失';
+      textContent = ui('文字版本缺失');
     }
   }
 
   const kindText = isGen
     ? isVideo
-      ? '视频分镜'
-      : '图片任务'
+      ? ui('视频分镜')
+      : ui('图片任务')
     : isText
-      ? '文本'
+      ? ui('文本')
       : n.kind.startsWith('output.')
-        ? '输出'
-        : '素材';
+        ? ui('输出')
+        : ui('素材');
 
   // Compact summary string for generation cards
   const sel =
@@ -131,7 +132,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
     n.payload.imageInputSelection;
   const params = { ...sel?.defaults, ...sel?.parameters };
   const summaryParts = [
-    sel?.mode ? MODE_LABELS[sel.mode] ?? sel.mode : null,
+    sel?.mode ? modeLabel(sel.mode) : null,
     params.aspect_ratio ?? params.ratio,
     params.duration ? `${params.duration}s` : null,
     params.resolution
@@ -156,27 +157,27 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
                 type="button"
                 disabled={d.hasDraft}
                 onClick={() => d.inspect('versions')}
-                title="查看历史版本与来源"
+                title={ui('查看历史版本与来源')}
               >
                 <Layers size={12} />
-                <span>{versions.length ? `${versions.length} 版本` : '详情'}</span>
+                <span>{versions.length ? ui('{count} 版本', { count: versions.length }) : ui('详情')}</span>
               </button>
             </>
           ) : isText ? (
             <button type="button" onClick={() => d.editText(n.id)}>
               <Pencil size={12} />
-              <span>编辑文字</span>
+              <span>{ui('编辑文字')}</span>
             </button>
           ) : (
             <button type="button" onClick={() => d.inspect('inputs')}>
               <Layers size={12} />
-              <span>关联</span>
+              <span>{ui('关联')}</span>
             </button>
           )}
           {m && (
             <button
               type="button"
-              aria-label={`${n.humanCode} 放大预览`}
+              aria-label={ui('{code} 放大预览', { code: n.humanCode })}
               onClick={() => d.view(n.id, r?.id ?? null, mid)}
             >
               <Maximize2 size={12} />
@@ -184,7 +185,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
           )}
           <button
             type="button"
-            aria-label={`${n.humanCode} 更多操作`}
+            aria-label={ui('{code} 更多操作', { code: n.humanCode })}
             onClick={d.openQuickMenu}
           >
             <MoreHorizontal size={13} />
@@ -204,7 +205,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
       {/* Media / Text Body */}
       {isText ? (
         <div className="v2-node-text" data-canvas-drag-surface>
-          {textContent || '双击输入提示词或脚本文本…'}
+          {textContent || ui('双击输入提示词或脚本文本…')}
         </div>
       ) : m ? (
         <div
@@ -224,8 +225,8 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
         >
           {d.issue ? (
             <div className="v2-node-empty">
-              <strong>媒体文件缺失</strong>
-              <small>请重新定位原文件</small>
+              <strong>{ui('媒体文件缺失')}</strong>
+              <small>{ui('请重新定位原文件')}</small>
             </div>
           ) : (
             <V2Media
@@ -240,13 +241,13 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
         <div className="v2-node-media" data-canvas-drag-surface>
           <div className="v2-node-empty">
             {kindIcon(n.kind, 24)}
-            <strong>{isVideo ? '视频分镜框' : '图片创作框'}</strong>
+            <strong>{isVideo ? ui('视频分镜框') : ui('图片创作框')}</strong>
             <small>
               {isGen
                 ? selected
-                  ? '在下方创作条输入画面描述'
-                  : '点击卡片即可在下方创作'
-                : '等待输出'}
+                  ? ui('在下方创作条输入画面描述')
+                  : ui('点击卡片即可在下方创作')
+                : ui('等待输出')}
             </small>
           </div>
         </div>
@@ -258,23 +259,23 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
         <span>
           {isGen
             ? run?.state === 'running'
-              ? '生成中…'
+              ? ui('生成中…')
               : r
                 ? `v${versions.findIndex((x: any) => x.id === r.id) + 1}`
-                : '待生成'
+                : ui('待生成')
             : m?.type === 'video' && m.durationMs
               ? `${(m.durationMs / 1000).toFixed(1)}s`
               : isText
-                ? '文本'
-                : '参考'}
+                ? ui('文本')
+                : ui('参考')}
         </span>
       </footer>
 
       {/* Compact 1-Line Task Summary */}
       {isGen && (summaryParts.length > 0 || d.hasCardDraft) && (
         <div className="v2-node-summary" data-canvas-drag-surface>
-          <span>{summaryParts.length ? summaryParts.join(' · ') : '已选中 · 在下方微调'}</span>
-          {d.hasCardDraft && <span className="v2-node-draft-tag">有改动</span>}
+          <span>{summaryParts.length ? summaryParts.join(' · ') : ui('已选中 · 在下方微调')}</span>
+          {d.hasCardDraft && <span className="v2-node-draft-tag">{ui('有改动')}</span>}
         </div>
       )}
 
@@ -310,10 +311,10 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
         >
           <span>
             {reviews.length || n.dependencyIssues.length
-              ? `${reviews.length + n.dependencyIssues.length} 项来源变化待查看`
+              ? ui('{count} 项来源变化待查看', { count: reviews.length + n.dependencyIssues.length })
               : ui(runStateLabel(run))}
           </span>
-          <span>查看 →</span>
+          <span>{ui('查看 →')}</span>
         </button>
       )}
 
@@ -341,10 +342,14 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
               position={p.direction === 'in' ? Position.Left : Position.Right}
               data-port-id={p.id}
               data-node-id={n.id}
-              aria-label={`${n.humanCode} ${ROLE_LABELS_ZH[p.key] ?? p.key} ${p.direction === 'in' ? '输入' : '输出'}`}
+              aria-label={ui('{code} {role} {dir}', {
+                code: n.humanCode,
+                role: roleLabel(p.key),
+                dir: p.direction === 'in' ? ui('输入') : ui('输出')
+              })}
             />
             <span className="v2-port-label">
-              {ROLE_LABELS_ZH[p.key] ?? p.key}
+              {roleLabel(p.key)}
               {incoming.length > 1 ? ` ×${incoming.length}` : ''}
             </span>
           </div>
@@ -377,7 +382,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong style={{ fontSize: 12 }}>编辑提示词</strong>
+            <strong style={{ fontSize: 12 }}>{ui('编辑提示词')}</strong>
             <button type="button" className="v2-ghost" style={{ minHeight: 24, padding: 2 }} onClick={d.cancelPrompt}>
               <X size={14} />
             </button>
@@ -391,7 +396,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
           />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
             <button type="button" style={{ minHeight: 28, fontSize: 12 }} onClick={d.cancelPrompt}>
-              取消
+              {ui('取消')}
             </button>
             <button
               type="button"
@@ -401,7 +406,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
               onClick={d.confirmPrompt}
             >
               <Check size={13} />
-              <span>确认</span>
+              <span>{ui('确认')}</span>
             </button>
           </div>
         </div>

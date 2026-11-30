@@ -288,9 +288,13 @@ export function SetupCenterModal({
       window.dispatchEvent(new Event('api-ui-config-changed'));
       setAddingEngine(null);
       await loadData();
-      onNotify(`已添加 ${wireId.trim()}！${addingEngine.isLocal ? '可直接回画布使用' : '请点击「管理本机密钥」粘贴 API Key'}`);
+      onNotify(
+        addingEngine.isLocal
+          ? ui('已添加 {model}！可直接回画布使用', { model: wireId.trim() })
+          : ui('已添加 {model}！请点击「管理本机密钥」粘贴 API Key', { model: wireId.trim() })
+      );
     } catch (e: any) {
-      onNotify(e.message ?? '添加模型失败，请检查必填项或使用高级设置', true);
+      onNotify(ui(e.message ?? '添加模型失败，请检查必填项或使用高级设置'), true);
     } finally {
       setSaving(false);
     }
@@ -302,9 +306,13 @@ export function SetupCenterModal({
       const list = await unwrap(api.apiUiSdCheckpoints({ baseUrl: sdUrl.trim() }));
       setSdModels(list ?? []);
       if (list?.[0] && !wireId) setWireId(list[0]);
-      onNotify(list?.length ? `已发现 ${list.length} 个本机模型` : '本机服务已连接，但暂无模型');
+      onNotify(
+        list?.length
+          ? ui('已发现 {count} 个本机模型', { count: list.length })
+          : ui('本机服务已连接，但暂无模型')
+      );
     } catch (e: any) {
-      onNotify('未检测到本机 Stable Diffusion 服务，请确认已开启 --api', true);
+      onNotify(ui('未检测到本机 Stable Diffusion 服务，请确认已开启 --api'), true);
     } finally {
       setSaving(false);
     }
@@ -327,10 +335,10 @@ export function SetupCenterModal({
       if (!r.canceled) {
         setMcpConfigJson(r.configuration);
         await loadData();
-        onNotify('已生成 AI 助手授权！复制下方配置交给你的 AI 助手即可');
+        onNotify(ui('已生成 AI 助手授权！复制下方配置交给你的 AI 助手即可'));
       }
     } catch (e: any) {
-      onNotify(e.message ?? '生成授权失败', true);
+      onNotify(ui(e.message ?? '生成授权失败'), true);
     } finally {
       setSaving(false);
     }
@@ -340,15 +348,27 @@ export function SetupCenterModal({
 
   return (
     <div className="v2-overlay" onClick={onClose}>
-      <div className="v2-modal" onClick={e => e.stopPropagation()} role="dialog" aria-label="设置中心">
+      <div
+        className="v2-modal"
+        data-v2-modal="setup"
+        onClick={e => e.stopPropagation()}
+        role="dialog"
+        aria-label={ui('设置中心')}
+      >
         <header className="v2-modal-head">
           <div>
-            <h2>设置中心</h2>
+            <h2>{ui('设置中心')}</h2>
             <p className="v2-muted" style={{ fontSize: 12 }}>
-              选好创作引擎填密钥、一键接入 AI 助手、随时切换浅暗外观。
+              {ui('选好创作引擎填密钥、一键接入 AI 助手、随时切换浅暗外观。')}
             </p>
           </div>
-          <button type="button" className="v2-ghost" onClick={onClose} aria-label="关闭设置">
+          <button
+            type="button"
+            className="v2-ghost"
+            data-v2-action="close-setup"
+            onClick={onClose}
+            aria-label={ui('关闭设置')}
+          >
             <X size={16} />
           </button>
         </header>
@@ -356,27 +376,30 @@ export function SetupCenterModal({
         <nav className="v2-modal-tabs" role="tablist">
           <button
             type="button"
+            data-v2-tab="engines"
             className={'v2-tab-btn' + (tab === 'engines' ? ' is-active' : '')}
             onClick={() => setTab('engines')}
           >
             <Cpu size={14} />
-            <span>创作引擎与密钥</span>
+            <span>{ui('创作引擎与密钥')}</span>
           </button>
           <button
             type="button"
+            data-v2-tab="agent"
             className={'v2-tab-btn' + (tab === 'agent' ? ' is-active' : '')}
             onClick={() => setTab('agent')}
           >
             <Sparkles size={14} />
-            <span>AI 助手接入</span>
+            <span>{ui('AI 助手接入')}</span>
           </button>
           <button
             type="button"
+            data-v2-tab="general"
             className={'v2-tab-btn' + (tab === 'general' ? ' is-active' : '')}
             onClick={() => setTab('general')}
           >
             <SlidersHorizontal size={14} />
-            <span>外观、备份与通用</span>
+            <span>{ui('外观、备份与通用')}</span>
           </button>
         </nav>
 
@@ -387,15 +410,15 @@ export function SetupCenterModal({
               {addingEngine ? (
                 <div className="v2-engine-card is-ready" style={{ gap: 14 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong>添加 {addingEngine.name} 模型</strong>
+                    <strong>{ui('添加 {engine} 模型', { engine: ui(addingEngine.name) })}</strong>
                     <button type="button" className="v2-ghost" onClick={() => setAddingEngine(null)}>
-                      返回厂商列表
+                      {ui('返回厂商列表')}
                     </button>
                   </div>
 
                   {addingEngine.recommendedModels.length > 0 && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <span className="v2-muted" style={{ fontSize: 12 }}>快速点选推荐模型：</span>
+                      <span className="v2-muted" style={{ fontSize: 12 }}>{ui('快速点选推荐模型：')}</span>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                         {addingEngine.recommendedModels.map(m => (
                           <button
@@ -409,7 +432,7 @@ export function SetupCenterModal({
                               setMediaKind(m.mediaKind);
                             }}
                           >
-                            {m.label}
+                            {ui(m.label)}
                           </button>
                         ))}
                       </div>
@@ -419,18 +442,18 @@ export function SetupCenterModal({
                   {addingEngine.isLocal && (
                     <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
                       <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-                        <span className="v2-muted">本机 WebUI 地址</span>
+                        <span className="v2-muted">{ui('本机 WebUI 地址')}</span>
                         <input value={sdUrl} onChange={e => setSdUrl(e.target.value)} />
                       </label>
                       <button type="button" disabled={saving} onClick={() => void discoverSd()}>
-                        读取本机模型
+                        {ui('读取本机模型')}
                       </button>
                     </div>
                   )}
 
                   {sdModels.length > 0 && (
                     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-                      <span className="v2-muted">选择已安装的本机模型</span>
+                      <span className="v2-muted">{ui('选择已安装的本机模型')}</span>
                       <select value={wireId} onChange={e => setWireId(e.target.value)}>
                         {sdModels.map(t => (
                           <option key={t} value={t}>{t}</option>
@@ -440,19 +463,19 @@ export function SetupCenterModal({
                   )}
 
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-                    <span className="v2-muted">模型名称 / 标识</span>
+                    <span className="v2-muted">{ui('模型名称 / 标识')}</span>
                     <input
                       value={wireId}
-                      placeholder="例如：gemini-omni-1.2-flash 或平台提供的模型 ID"
+                      placeholder={ui('例如：gemini-omni-1.2-flash 或平台提供的模型 ID')}
                       onChange={e => setWireId(e.target.value)}
                     />
                   </label>
 
                   {activePlatformMeta?.required?.includes('region') && (
                     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-                      <span className="v2-muted">服务地区</span>
+                      <span className="v2-muted">{ui('服务地区')}</span>
                       <select value={regionVar} onChange={e => setRegionVar(e.target.value)}>
-                        <option value="">请选择开通地区…</option>
+                        <option value="">{ui('请选择开通地区…')}</option>
                         {(activePlatformMeta.regionOptions ?? []).map((r: string) => (
                           <option key={r} value={r}>{r}</option>
                         ))}
@@ -462,13 +485,13 @@ export function SetupCenterModal({
 
                   {activePlatformMeta?.required?.includes('workspace') && (
                     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-                      <span className="v2-muted">业务空间 ID（Workspace ID）</span>
+                      <span className="v2-muted">{ui('业务空间 ID（Workspace ID）')}</span>
                       <input value={workspaceVar} onChange={e => setWorkspaceVar(e.target.value)} />
                     </label>
                   )}
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                    <button type="button" onClick={() => setAddingEngine(null)}>取消</button>
+                    <button type="button" onClick={() => setAddingEngine(null)}>{ui('取消')}</button>
                     <button
                       type="button"
                       className="v2-primary"
@@ -476,7 +499,7 @@ export function SetupCenterModal({
                       onClick={() => void saveQuickModel()}
                     >
                       <Check size={14} />
-                      <span>{saving ? '保存中…' : '保存模型'}</span>
+                      <span>{saving ? ui('保存中…') : ui('保存模型')}</span>
                     </button>
                   </div>
                 </div>
@@ -502,23 +525,27 @@ export function SetupCenterModal({
                         >
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                              <strong style={{ fontSize: 14 }}>{eng.name}</strong>
+                              <strong style={{ fontSize: 14 }}>{ui(eng.name)}</strong>
                               <span
                                 className={
                                   'v2-badge ' +
                                   (hasKey ? 'is-ok' : conns.length ? 'is-warn' : '')
                                 }
                               >
-                                {hasKey ? '已就绪' : conns.length ? '需填密钥' : '未配置'}
+                                {hasKey ? ui('已就绪') : conns.length ? ui('需填密钥') : ui('未配置')}
                               </span>
                             </div>
                             <p className="v2-muted" style={{ fontSize: 12, lineHeight: 1.5 }}>
-                              {eng.desc}
+                              {ui(eng.desc)}
                             </p>
                             {engineModels.length > 0 && (
                               <div style={{ fontSize: 11.5 }} className="v2-muted">
-                                已添：{engineModels.slice(0, 2).join('、')}
-                                {engineModels.length > 2 ? ` 等 ${engineModels.length} 个` : ''}
+                                {engineModels.length > 2
+                                  ? ui('已添：{models} 等 {count} 个', {
+                                      models: engineModels.slice(0, 2).join(', '),
+                                      count: engineModels.length
+                                    })
+                                  : ui('已添：{models}', { models: engineModels.slice(0, 2).join(', ') })}
                               </div>
                             )}
                           </div>
@@ -534,12 +561,12 @@ export function SetupCenterModal({
                                     await unwrap(api.apiUiCredentialOpen({ connectionId: conns[0].connectionId }));
                                     await loadData();
                                   } catch (e: any) {
-                                    onNotify(e.message ?? '无法打开密钥窗口', true);
+                                    onNotify(ui(e.message ?? '无法打开密钥窗口'), true);
                                   }
                                 }}
                               >
                                 <KeyRound size={13} />
-                                <span>{hasKey ? '管理密钥' : '填入密钥'}</span>
+                                <span>{hasKey ? ui('管理密钥') : ui('填入密钥')}</span>
                               </button>
                             )}
                             <button
@@ -549,7 +576,7 @@ export function SetupCenterModal({
                               onClick={() => startAddEngine(eng)}
                             >
                               <Plus size={13} />
-                              <span>{conns.length ? '添加模型' : '一键启用'}</span>
+                              <span>{conns.length ? ui('添加模型') : ui('一键启用')}</span>
                             </button>
                           </div>
                         </div>
@@ -559,18 +586,19 @@ export function SetupCenterModal({
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 4 }}>
                     <span className="v2-muted" style={{ fontSize: 12 }}>
-                      所有 API 密钥只加密保存在你的本机系统保险库中，绝不上传第三方。
+                      {ui('所有 API 密钥只加密保存在你的本机系统保险库中，绝不上传第三方。')}
                     </span>
                     <button
                       type="button"
                       className="v2-ghost"
+                      data-v2-action="open-legacy-models"
                       style={{ fontSize: 12 }}
                       onClick={() => {
                         onClose();
                         onOpenLegacyModels();
                       }}
                     >
-                      高级模型管理 / 历史记录 →
+                      {ui('高级模型管理 / 历史记录 →')}
                     </button>
                   </div>
                 </>
@@ -582,15 +610,15 @@ export function SetupCenterModal({
           {tab === 'agent' && (
             <>
               <div className="v2-engine-card">
-                <strong>授权一个本机 AI 助手帮你操作画布</strong>
+                <strong>{ui('授权一个本机 AI 助手帮你操作画布')}</strong>
                 <p className="v2-muted" style={{ fontSize: 12.5 }}>
-                  授权后，你可以在 Antigravity、Codex 或 Claude 中直接用自然语言让它建分镜、写提示词、整理素材；真正发起扣费生成或保存项目时，仍必须由你点头确认。
+                  {ui('授权后，你可以在 Antigravity、Codex 或 Claude 中直接用自然语言让它建分镜、写提示词、整理素材；真正发起扣费生成或保存项目时，仍必须由你点头确认。')}
                 </p>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                   <input
                     style={{ flex: 1, minWidth: 180 }}
                     value={assistantName}
-                    placeholder="给这个 AI 助手起个名字，如 Antigravity"
+                    placeholder={ui('给这个 AI 助手起个名字，如 Antigravity')}
                     onChange={e => setAssistantName(e.target.value)}
                   />
                   <button
@@ -600,7 +628,7 @@ export function SetupCenterModal({
                     onClick={() => void createAssistantConnection()}
                   >
                     <Sparkles size={14} />
-                    <span>一键生成授权</span>
+                    <span>{ui('一键生成授权')}</span>
                   </button>
                 </div>
               </div>
@@ -608,7 +636,7 @@ export function SetupCenterModal({
               {mcpConfigJson && (
                 <div className="v2-engine-card is-ready">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong>把下面这段连接配置粘贴给你的 AI 助手即可</strong>
+                    <strong>{ui('把下面这段连接配置粘贴给你的 AI 助手即可')}</strong>
                     <button
                       type="button"
                       className="v2-primary"
@@ -620,7 +648,7 @@ export function SetupCenterModal({
                       }}
                     >
                       {copied ? <Check size={13} /> : <Copy size={13} />}
-                      <span>{copied ? '已复制' : '一键复制'}</span>
+                      <span>{copied ? ui('已复制') : ui('一键复制')}</span>
                     </button>
                   </div>
                   <textarea
@@ -633,7 +661,7 @@ export function SetupCenterModal({
               )}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <strong style={{ fontSize: 13 }}>已授权的 AI 助手</strong>
+                <strong style={{ fontSize: 13 }}>{ui('已授权的 AI 助手')}</strong>
                 {(mcpInfo?.clients ?? []).length > 0 ? (
                   ((mcpInfo?.clients ?? []) as Any[]).map(c => (
                     <div
@@ -649,14 +677,14 @@ export function SetupCenterModal({
                       <div>
                         <strong>{c.name}</strong>
                         <span className={'v2-badge ' + (!c.revoked && !c.expired ? 'is-ok' : '')} style={{ marginLeft: 8 }}>
-                          {c.revoked ? '已撤销' : c.expired ? '已到期' : '有效'}
+                          {c.revoked ? ui('已撤销') : c.expired ? ui('已到期') : ui('有效')}
                         </span>
                       </div>
                       {!c.revoked && (
                         <div style={{ display: 'flex', gap: 6 }}>
                           {c.configuration && (
                             <button type="button" style={{ fontSize: 12 }} onClick={() => setMcpConfigJson(c.configuration)}>
-                              查看配置
+                              {ui('查看配置')}
                             </button>
                           )}
                           <button
@@ -670,13 +698,13 @@ export function SetupCenterModal({
                                 await unwrap(api.mcpConnectionRevoke({ id: c.id }));
                                 setMcpConfigJson(null);
                                 await loadData();
-                                onNotify(`已撤销「${c.name}」的访问权限`);
+                                onNotify(ui('已撤销「{name}」的访问权限', { name: c.name }));
                               } finally {
                                 setSaving(false);
                               }
                             }}
                           >
-                            撤销授权
+                            {ui('撤销授权')}
                           </button>
                         </div>
                       )}
@@ -684,7 +712,7 @@ export function SetupCenterModal({
                   ))
                 ) : (
                   <p className="v2-muted" style={{ fontSize: 12.5 }}>
-                    还没有授权任何 AI 助手，点上方「一键生成授权」即可开始。
+                    {ui('还没有授权任何 AI 助手，点上方「一键生成授权」即可开始。')}
                   </p>
                 )}
               </div>
@@ -695,7 +723,7 @@ export function SetupCenterModal({
           {tab === 'general' && (
             <>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <strong style={{ fontSize: 13 }}>外观风格（一键切换）</strong>
+                <strong style={{ fontSize: 13 }}>{ui('外观风格（一键切换）')}</strong>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                   <button
                     type="button"
@@ -705,9 +733,9 @@ export function SetupCenterModal({
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <Moon size={16} />
-                      <strong>A · LibTV 极简暗色磨砂</strong>
+                      <strong>{ui('A · LibTV 极简暗色磨砂')}</strong>
                     </div>
-                    <small className="v2-muted">深炭黑画布 + 玻璃底部条 + 翠绿强调，更突出画面色彩。</small>
+                    <small className="v2-muted">{ui('深炭黑画布 + 玻璃底部条 + 翠绿强调，更突出画面色彩。')}</small>
                   </button>
 
                   <button
@@ -718,17 +746,17 @@ export function SetupCenterModal({
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <Sun size={16} />
-                      <strong>B · Lovart 极简浅色画室</strong>
+                      <strong>{ui('B · Lovart 极简浅色画室')}</strong>
                     </div>
-                    <small className="v2-muted">瓷白留白画布 + 轻盈卡片阴影，清爽高亲和力。</small>
+                    <small className="v2-muted">{ui('瓷白留白画布 + 轻盈卡片阴影，清爽高亲和力。')}</small>
                   </button>
                 </div>
               </div>
 
               <div className="v2-engine-card" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
                 <div>
-                  <strong>界面语言</strong>
-                  <p className="v2-muted" style={{ fontSize: 12 }}>支持简体中文与 English 实时切换。</p>
+                  <strong>{ui('界面语言')}</strong>
+                  <p className="v2-muted" style={{ fontSize: 12 }}>{ui('支持简体中文与 English 实时切换。')}</p>
                 </div>
                 <LanguageSwitch />
               </div>
@@ -742,7 +770,7 @@ export function SetupCenterModal({
                   }}
                 >
                   <HardDrive size={14} />
-                  <span>手动备份与恢复</span>
+                  <span>{ui('手动备份与恢复')}</span>
                 </button>
                 <button
                   type="button"
@@ -752,13 +780,13 @@ export function SetupCenterModal({
                   }}
                 >
                   <Keyboard size={14} />
-                  <span>快捷键设置</span>
+                  <span>{ui('快捷键设置')}</span>
                 </button>
               </div>
 
               <details style={{ marginTop: 4 }}>
                 <summary className="v2-muted" style={{ cursor: 'pointer', fontSize: 12 }}>
-                  {ui('Diagnostics')}（仅排查问题时查看，敏感信息已脱敏）
+                  {ui('诊断信息（仅排查问题时查看，敏感信息已脱敏）')}
                 </summary>
                 <pre
                   style={{

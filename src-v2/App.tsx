@@ -98,7 +98,7 @@ import { CanvasMenu, QuickMenu, type CanvasPoint, type CanvasAction } from '../s
 import { RelationEditor } from '../src/RelationEditor';
 import { GenerationInspector } from '../src/Nodes';
 
-import { api, unwrap, uid, ROLE_LABELS_ZH, type Any } from './api';
+import { api, unwrap, uid, roleLabel, type Any } from './api';
 import { TopBar } from './components/TopBar';
 import { HomeView } from './components/HomeView';
 import { CanvasNodeCard, V2Media } from './components/CanvasNodeCard';
@@ -123,7 +123,7 @@ const studioAdapter: StudioAdapter = {
 };
 
 export function App() {
-  useUiLocale(React);
+  const language = useUiLocale(React);
   const flow = useReactFlow();
   const initialized = useNodesInitialized();
 
@@ -400,7 +400,7 @@ export function App() {
         positionDraft.current = false;
         if (activeDrag.phase === 'dragging') {
           dragSuppressed.current = true;
-          notify('画布已更新，本次拖拽已取消', true);
+          notify(ui('画布已更新，本次拖拽已取消'), true);
           syncDraftFlag();
         }
       }
@@ -512,7 +512,7 @@ export function App() {
       if (navigationBlockedRef.current(n.view, n.projectId, n.graphId)) {
         pendingNavigation.current = null;
         reportBlockedNav.current(n);
-        notify('请先应用或取消当前未提交草稿，再切换项目', true);
+        notify(ui('请先应用或取消当前未提交草稿，再切换项目'), true);
         return;
       }
       try {
@@ -534,7 +534,7 @@ export function App() {
       } catch (e: any) {
         if (!disposed && serial === navigationSerial.current) {
           pendingNavigation.current = null;
-          notify(e.message ?? '切换失败', true);
+          notify(ui(e.message ?? '切换失败'), true);
         }
       }
     });
@@ -592,11 +592,11 @@ export function App() {
     fn: () => Promise<any>,
     success?: string,
     internalMove = false,
-    label = '正在处理…'
+    label = ui('正在处理…')
   ) => {
     if (!internalMove) {
       if (canvasDrag.current?.phase === 'dragging') {
-        notify('请先放开鼠标完成拖拽', true);
+        notify(ui('请先放开鼠标完成拖拽'), true);
         return null;
       }
       if (moveBarrier.current.busy()) {
@@ -613,7 +613,7 @@ export function App() {
       if (success) notify(success);
       return res;
     } catch (e: any) {
-      notify(e.message ?? '操作未完成', true);
+      notify(ui(e.message ?? '操作未完成'), true);
       return null;
     } finally {
       lock.current = false;
@@ -626,9 +626,9 @@ export function App() {
       async () => {
         const s = current.current;
         if (expectedContext && !sameCanvasDragContext(expectedContext, s)) {
-          throw Object.assign(new Error('画布已更新，本次移动未提交'), { code: 'CANVAS_MOVE_STALE' });
+          throw Object.assign(new Error(ui('画布已更新，本次移动未提交')), { code: 'CANVAS_MOVE_STALE' });
         }
-        if (!s?.graph) throw new Error('项目尚未读取');
+        if (!s?.graph) throw new Error(ui('项目尚未读取'));
         if (operation.type === 'run.start') {
           return unwrap(
             api.byteplusPrepare({ nodeId: operation.nodeId, expectedRevision: s.graph.revision })
@@ -649,11 +649,11 @@ export function App() {
           if (old.status !== 'not-found') {
             commandId.current = null;
             applyRef.current(await unwrap(api.read()));
-            throw Object.assign(new Error('已同步上一条操作状态，请重试'), {
+            throw Object.assign(new Error(ui('已同步上一条操作状态，请重试')), {
               code: 'COMMAND_RECONCILED'
             });
           }
-          throw Object.assign(new Error('上一条操作状态未知，未自动重发'), {
+          throw Object.assign(new Error(ui('上一条操作状态未知，未自动重发')), {
             code: 'COMMAND_UNCERTAIN'
           });
         }
@@ -680,12 +680,12 @@ export function App() {
       },
       success,
       Boolean(expectedContext),
-      operation.type === 'run.start' ? '正在准备生成…' : '正在更新画布…'
+      operation.type === 'run.start' ? ui('正在准备生成…') : ui('正在更新画布…')
     );
 
   // Sync handlers
   handlers.current.command = command;
-  handlers.current.queryRun = (id: string) => task(() => unwrap(api.queryRun(id)), '已查询任务状态');
+  handlers.current.queryRun = (id: string) => task(() => unwrap(api.queryRun(id)), ui('已查询任务状态'));
   handlers.current.markCardDraft = (id: string, v: boolean) => {
     if (v) cardDrafts.current.add(id);
     else cardDrafts.current.delete(id);
@@ -739,7 +739,7 @@ export function App() {
       },
       undefined,
       false,
-      '正在读取工作台…'
+      ui('正在读取工作台…')
     );
   }, []);
 
@@ -756,7 +756,7 @@ export function App() {
     };
     const onHomeReq = () => {
       if (navigationBlockedRef.current('home', null, null)) {
-        notify('请先应用或取消当前未提交草稿', true);
+        notify(ui('请先应用或取消当前未提交草稿'), true);
         return;
       }
       navigationSerial.current++;
@@ -895,7 +895,7 @@ export function App() {
   // Inline prompt & text editor handlers
   const openPrompt = (id: string, preserveSelection = false) => {
     if (inlineDirty && inline!.nodeId !== id) {
-      notify('请先确认或取消当前提示词草稿', true);
+      notify(ui('请先确认或取消当前提示词草稿'), true);
       return;
     }
     const n = current.current?.graph?.nodes.find((n: Any) => n.id === id);
@@ -917,12 +917,12 @@ export function App() {
     if (!inline) return;
     const n = current.current!.graph.nodes.find((n: Any) => n.id === inline.nodeId);
     if (!n) {
-      notify('原卡片已删除', true);
+      notify(ui('原卡片已删除'), true);
       return;
     }
     const r = await command(
       { type: 'generation.configure', nodeId: n.id, text: inline.text, promptMode: n.payload.promptMode },
-      '提示词已更新'
+      ui('提示词已更新')
     );
     if (r) cancelPrompt();
   };
@@ -975,10 +975,10 @@ export function App() {
   // Composition handlers
   const startComposition = async (nodeId: string, rebind = false) => {
     if (studioDraft.current || c5Draft.current || draft.current || cardDrafts.current.size) {
-      notify('请先应用或取消未提交草稿', true);
+      notify(ui('请先应用或取消未提交草稿'), true);
       return;
     }
-    if (rebind && !(await command({ type: 'composition.rebind', nodeId }, '已更新成片来源'))) return;
+    if (rebind && !(await command({ type: 'composition.rebind', nodeId }, ui('已更新成片来源')))) return;
     await task(
       async () => {
         const st = current.current!;
@@ -994,7 +994,7 @@ export function App() {
           throw e;
         }
       },
-      '已开始合成成片，完成后记得手动保存项目'
+      ui('已开始合成成片，完成后记得手动保存项目')
     );
   };
   handlers.current.startComposition = startComposition;
@@ -1002,15 +1002,15 @@ export function App() {
     task(async () => {
       await unwrap(api.c5Cancel(id));
       return { state: await unwrap(api.read()) };
-    }, '已取消合成');
+    }, ui('已取消合成'));
   handlers.current.saveComposition = (nodeId: string, versionId: string) =>
     task(async () => {
       const r = await unwrap(api.compositionSaveAs({ nodeId, versionId }));
-      notify(r.cancelled ? '已取消另存' : '成片已导出：' + r.path);
+      notify(r.cancelled ? ui('已取消另存') : ui('成片已导出：{path}', { path: r.path }));
       return { ...r, state: await unwrap(api.read()) };
     });
   handlers.current.revealComposition = (nodeId: string, versionId: string) =>
-    task(() => unwrap(api.compositionReveal({ nodeId, versionId })), '已打开成片所在文件夹');
+    task(() => unwrap(api.compositionReveal({ nodeId, versionId })), ui('已打开成片所在文件夹'));
 
   // Project & workspace actions
   const workspaceChange = (operation: Any) =>
@@ -1023,14 +1023,14 @@ export function App() {
             operation
           })
         ),
-      '项目更新已应用'
+      ui('项目更新已应用')
     );
 
   const switchProject = (id: string) => {
     navigationSerial.current++;
     pendingNavigation.current = null;
     initialFocus.current = false;
-    return task(() => unwrap(api.workspaceSelect(id)), '已切换项目', false, '正在打开项目…');
+    return task(() => unwrap(api.workspaceSelect(id)), ui('已切换项目'), false, ui('正在打开项目…'));
   };
 
   // Manual save
@@ -1039,8 +1039,8 @@ export function App() {
       const hasTaskDraft = [...cardDrafts.current].some(k => k.startsWith('task-input:'));
       notify(
         hasTaskDraft
-          ? '有分镜卡片存在未保存的微调，请先点击底部创作栏「仅保存」或「重置」'
-          : '请先处理当前未提交草稿后再手动保存',
+          ? ui('有分镜卡片存在未保存的微调，请先点击底部创作栏「仅保存」或「重置」')
+          : ui('请先处理当前未提交草稿后再手动保存'),
         true
       );
       return;
@@ -1055,9 +1055,9 @@ export function App() {
         }
         if (r.status === 'failed') {
           saveId.current = null;
-          throw Error('原保存失败，请重试');
+          throw Error(ui('原保存失败，请重试'));
         }
-        throw Error('原保存状态未知，请稍后再试');
+        throw Error(ui('原保存状态未知，请稍后再试'));
       });
       return;
     }
@@ -1067,11 +1067,11 @@ export function App() {
       () => unwrap(api.save({ operationId: id, expectedRevision: current.current!.graph.revision })),
       undefined,
       false,
-      '正在保存项目…'
+      ui('正在保存项目…')
     );
     if (r) {
       saveId.current = null;
-      notify(`项目已保存（版本 v${r.capturedRevision}）`);
+      notify(ui('项目已保存（版本 v{rev}）', { rev: r.capturedRevision }));
     } else {
       const s = await unwrap(api.querySave(id)).catch(() => ({ status: 'unknown' }));
       if (['not-found', 'failed'].includes(s.status)) saveId.current = null;
@@ -1095,7 +1095,7 @@ export function App() {
     const existing = current.current?.graph?.nodes ?? [];
     const measured = Object.fromEntries(flow.getNodes().map(n => [n.id, n.measured]));
     const pos = findFreePosition(anchor, existing, measured, kind, payload);
-    if (!pos) notify('当前视野空间不足，请平移画布后再创建', true);
+    if (!pos) notify(ui('当前视野空间不足，请平移画布后再创建'), true);
     return pos;
   };
 
@@ -1112,7 +1112,7 @@ export function App() {
         position: p,
         ...(['text', 'prompt'].includes(kind) ? { text: '' } : {})
       },
-      '已创建新卡片'
+      ui('已创建新卡片')
     );
     if (r) {
       setSelection(r.createdIds);
@@ -1138,10 +1138,10 @@ export function App() {
       const moves = arrangeNodes(g, ids, {
         measurements: { projectId: g.projectId, graphId: g.graphId, graphRevision: g.revision, byId }
       });
-      if (moves.length) void command({ type: 'node.move', moves }, '已整齐排列画布卡片');
-      else notify('画布卡片已整齐排列');
+      if (moves.length) void command({ type: 'node.move', moves }, ui('已整齐排列画布卡片'));
+      else notify(ui('画布卡片已整齐排列'));
     } catch (e: any) {
-      notify(e.message ?? '排列失败', true);
+      notify(ui(e.message ?? '排列失败'), true);
     }
   };
 
@@ -1156,7 +1156,7 @@ export function App() {
       () => unwrap(dropped ? api.batchImportDrop(target) : api.batchImportChoose(target)),
       undefined,
       false,
-      '正在读取本地素材…'
+      ui('正在读取本地素材…')
     );
     if (result) {
       setMaterialBatchJob(result);
@@ -1183,15 +1183,18 @@ export function App() {
 
   const historyAction = async (direction: 'undo' | 'redo') => {
     if (studioDraft.current || c5Draft.current || draft.current || cardDrafts.current.size) {
-      notify('请先保存或重置未提交草稿后再撤销/重做', true);
+      notify(ui('请先保存或重置未提交草稿后再撤销/重做'), true);
       return;
     }
     const target = historyTarget(current.current?.graph?.operations, direction);
     if (!target) {
-      notify(direction === 'undo' ? '没有可撤销的操作' : '没有可重做的操作');
+      notify(direction === 'undo' ? ui('没有可撤销的操作') : ui('没有可重做的操作'));
       return;
     }
-    await command({ type: 'undo', targetCommandId: target }, direction === 'undo' ? '已撤销上一步' : '已重做');
+    await command(
+      { type: 'undo', targetCommandId: target },
+      direction === 'undo' ? ui('已撤销上一步') : ui('已重做')
+    );
   };
 
   // Drag & Selection
@@ -1232,7 +1235,7 @@ export function App() {
         });
         return;
       }
-      if (result.status === 'conflict') notify('画布已更新，本次拖拽未提交', true);
+      if (result.status === 'conflict') notify(ui('画布已更新，本次拖拽未提交'), true);
       if (current.current) applyRef.current(current.current);
       return;
     }
@@ -1383,7 +1386,7 @@ export function App() {
   };
   const onConnect = (c: Connection) => {
     connected.current = true;
-    void command({ type: 'edge.connect', ...defaults(c) }, '已连接素材，底部创作栏将自动同步');
+    void command({ type: 'edge.connect', ...defaults(c) }, ui('已连接素材，底部创作栏将自动同步'));
   };
 
   const showQuickMenu = (kind: string, id: string, screen: CanvasPoint) => {
@@ -1396,10 +1399,10 @@ export function App() {
     setCanvasMenu(null);
     const title =
       target.nodeIds.length > 1
-        ? `${target.nodeIds.length} 张卡片`
+        ? ui('{count} 张卡片', { count: target.nodeIds.length })
         : kind === 'node'
           ? `${item.humanCode} · ${item.label}`
-          : ROLE_LABELS_ZH[item.role] ?? item.role;
+          : roleLabel(item.role);
     setQuickMenu({ screen, target, title });
   };
   handlers.current.quickMenu = (id: string, e: React.MouseEvent) => {
@@ -1414,7 +1417,7 @@ export function App() {
       setDeletePreview(deletionPreview(current.current, ids, edges));
       setModal('delete');
     } catch (e: any) {
-      notify(e.message ?? '无法删除', true);
+      notify(ui(e.message ?? '无法删除'), true);
     }
   };
 
@@ -1427,9 +1430,9 @@ export function App() {
       const op = disconnect
         ? groupDisconnection(current.current, session, targetId)
         : groupConnection(current.current, session, targetId, session.role);
-      await command(op, disconnect ? '已解除引用' : '已批量连接到目标分镜');
+      await command(op, disconnect ? ui('已解除引用') : ui('已批量连接到目标分镜'));
     } catch (e: any) {
-      notify(e.message ?? '连接失败', true);
+      notify(ui(e.message ?? '连接失败'), true);
     }
   };
 
@@ -1440,7 +1443,7 @@ export function App() {
       item = resolveQuickTarget(g, target, action, { inspector });
     } catch (e: any) {
       setQuickMenu(null);
-      notify(e.message ?? '操作不可用', true);
+      notify(ui(e.message ?? '操作不可用'), true);
       return;
     }
     setQuickMenu(null);
@@ -1454,7 +1457,7 @@ export function App() {
       return;
     }
     if (action === 'clone') {
-      await command({ type: 'node.clone', nodeIds: ids }, `已复制 ${ids.length} 张卡片`);
+      await command({ type: 'node.clone', nodeIds: ids }, ui('已复制 {count} 张卡片', { count: ids.length }));
       return;
     }
     if (action === 'connectTo' || action === 'disconnectTo') {
@@ -1465,9 +1468,9 @@ export function App() {
           role,
           mode: disconnect ? 'disconnect' : 'connect'
         });
-        notify(disconnect ? '请点击要解除引用的目标分镜' : '请点击要连接的目标分镜');
+        notify(disconnect ? ui('请点击要解除引用的目标分镜') : ui('请点击要连接的目标分镜'));
       } catch (e: any) {
-        notify(e.message, true);
+        notify(ui(e.message), true);
       }
       return;
     }
@@ -1477,7 +1480,7 @@ export function App() {
         type: 'relation.remove',
         edgeId: item.id,
         targetNodeId: item.target.nodeId
-      }, '已断开连线');
+      }, ui('已断开连线'));
       if (r) setEdgeIds(old => old.filter(id => id !== item.id));
     }
   };
@@ -1529,41 +1532,46 @@ export function App() {
 
   const edges = useMemo(
     () =>
-      (graph?.edges ?? []).map((e: Any) => ({
-        id: e.id,
-        source: e.source.nodeId,
-        target: e.target.nodeId,
-        sourceHandle: e.source.portId,
-        targetHandle: e.target.portId,
-        selected: edgeIds.includes(e.id),
-        label:
-          e.relation === 'composition'
-            ? '成片'
-            : `${ROLE_LABELS_ZH[e.role] ?? roles[e.role] ?? e.role}${e.resolution === 'unresolved' ? ' · 待结果' : ''}`,
-        type: 'default',
-        markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15 },
-        style: {
-          opacity: selection.length
-            ? selection.includes(e.source.nodeId) || selection.includes(e.target.nodeId)
-              ? 1
-              : 0.22
-            : 0.9,
-          stroke:
-            e.resolution === 'unresolved'
-              ? '#8A8A94'
-              : theme === 'dark'
-                ? '#10B981'
-                : '#18181b',
-          strokeWidth:
-            selection.includes(e.source.nodeId) || selection.includes(e.target.nodeId) ? 2.4 : 1.8,
-          strokeDasharray: e.resolution === 'unresolved' ? '5 4' : undefined
-        },
-        labelStyle: { fill: 'var(--v2-ink)', fontSize: 11, fontWeight: 500 },
-        labelBgStyle: { fill: 'var(--v2-surface-solid)', fillOpacity: 0.94 },
-        labelBgPadding: [6, 3] as [number, number],
-        labelBgBorderRadius: 999
-      })),
-    [graph, edgeIds, selection, theme]
+      (graph?.edges ?? []).map((e: Any) => {
+        const baseRole = roleLabel(e.role) || ui(roles[e.role] ?? e.role);
+        return {
+          id: e.id,
+          source: e.source.nodeId,
+          target: e.target.nodeId,
+          sourceHandle: e.source.portId,
+          targetHandle: e.target.portId,
+          selected: edgeIds.includes(e.id),
+          label:
+            e.relation === 'composition'
+              ? ui('成片')
+              : e.resolution === 'unresolved'
+                ? ui('{role} · 待结果', { role: baseRole })
+                : baseRole,
+          type: 'default',
+          markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15 },
+          style: {
+            opacity: selection.length
+              ? selection.includes(e.source.nodeId) || selection.includes(e.target.nodeId)
+                ? 1
+                : 0.22
+              : 0.9,
+            stroke:
+              e.resolution === 'unresolved'
+                ? '#8A8A94'
+                : theme === 'dark'
+                  ? '#10B981'
+                  : '#18181b',
+            strokeWidth:
+              selection.includes(e.source.nodeId) || selection.includes(e.target.nodeId) ? 2.4 : 1.8,
+            strokeDasharray: e.resolution === 'unresolved' ? '5 4' : undefined
+          },
+          labelStyle: { fill: 'var(--v2-ink)', fontSize: 11, fontWeight: 500 },
+          labelBgStyle: { fill: 'var(--v2-surface-solid)', fillOpacity: 0.94 },
+          labelBgPadding: [6, 3] as [number, number],
+          labelBgBorderRadius: 999
+        };
+      }),
+    [graph, edgeIds, selection, theme, language]
   );
 
   // Loading state
@@ -1571,7 +1579,7 @@ export function App() {
     return (
       <div className="v2-shell" style={{ alignItems: 'center', justifyContent: 'center', gap: 10 }}>
         <Loader2 size={24} className="v2-spin" />
-        <span className="v2-muted">正在加载工作台…</span>
+        <span className="v2-muted">{ui('正在加载工作台…')}</span>
       </div>
     );
   }
@@ -1583,11 +1591,11 @@ export function App() {
       <div className="v2-shell" style={{ alignItems: 'center', justifyContent: 'center', padding: 32 }}>
         <div className="v2-modal is-compact" style={{ padding: 24, gap: 14 }}>
           <h2 style={{ fontSize: 18 }}>
-            {isOccupied ? '项目正在另一个窗口中使用' : '项目已进入只读保护模式'}
+            {isOccupied ? ui('项目正在另一个窗口中使用') : ui('项目已进入只读保护模式')}
           </h2>
           {isOccupied ? (
             <>
-              <p className="v2-muted">请先关闭另一个打开的工作台窗口，原项目数据已安全保留。</p>
+              <p className="v2-muted">{ui('请先关闭另一个打开的工作台窗口，原项目数据已安全保留。')}</p>
               {uiDetails(React, state.loadError)}
             </>
           ) : (
@@ -1602,11 +1610,11 @@ export function App() {
               onClick={() =>
                 void task(
                   () => unwrap(api.videoLockRecover({ expectedDigest: state.videoExecution.lock.digest })),
-                  '已恢复原记录（未重新生成）'
+                  ui('已恢复原记录（未重新生成）')
                 )
               }
             >
-              恢复原任务记录
+              {ui('恢复原任务记录')}
             </button>
           )}
           {backups.map((b: Any) => (
@@ -1620,11 +1628,11 @@ export function App() {
                 })
               }
             >
-              从备份 v{b.capturedRevision} 恢复到新副本
+              {ui('从备份 v{rev} 恢复到新副本', { rev: b.capturedRevision })}
             </button>
           ))}
           <button type="button" onClick={() => api.exit()}>
-            退出工作台
+            {ui('退出工作台')}
           </button>
         </div>
       </div>
@@ -1756,7 +1764,7 @@ export function App() {
         theme={theme}
         onHome={() => {
           if (navigationBlockedRef.current('home', null, null)) {
-            notify('请先保存或重置未提交草稿后再返回首页', true);
+            notify(ui('请先保存或重置未提交草稿后再返回首页'), true);
             return;
           }
           navigationSerial.current++;
@@ -1782,12 +1790,12 @@ export function App() {
           task(async () => {
             await unwrap(api.byteplusRecover({ operationId: id }));
             return { state: await unwrap(api.read()) };
-          }, '已查询原任务状态')
+          }, ui('已查询原任务状态'))
         }
         onAdmit={id =>
           task(
             () => unwrap(api.byteplusAdmit({ operationId: id, expectedRevision: graph.revision })),
-            '已将结果加入画布，请手动保存'
+            ui('已将结果加入画布，请手动保存')
           )
         }
         onStop={id => task(() => unwrap(api.byteplusStop({ operationId: id })))}
@@ -1796,51 +1804,51 @@ export function App() {
       <div className="v2-workspace">
         <main
           className="v2-canvas-stage"
-          aria-label="创作画布"
+          aria-label={ui('创作画布')}
           data-shortcut-scope="canvas"
           onKeyDownCapture={captureShortcut}
         >
           {/* Floating Minimal Left Icon Rail */}
-          <aside className="v2-float-rail" aria-label="快捷工具">
+          <aside className="v2-float-rail" aria-label={ui('快捷工具')}>
             <button
               type="button"
               className="v2-rail-btn"
               disabled={busy}
               onClick={() => void openImport()}
-              title="导入本地图片 / 视频 / 音频素材"
+              title={ui('导入本地图片 / 视频 / 音频素材')}
             >
               <FolderOpen size={17} />
-              <small>导入</small>
+              <small>{ui('导入')}</small>
             </button>
             <button
               type="button"
               className="v2-rail-btn"
               disabled={busy}
               onClick={() => void create('generate.image')}
-              title="新建图片创作框"
+              title={ui('新建图片创作框')}
             >
               <ImageIcon size={17} />
-              <small>图片</small>
+              <small>{ui('图片')}</small>
             </button>
             <button
               type="button"
               className="v2-rail-btn"
               disabled={busy}
               onClick={() => void create('generate.video')}
-              title="新建视频分镜框"
+              title={ui('新建视频分镜框')}
             >
               <Film size={17} />
-              <small>视频</small>
+              <small>{ui('视频')}</small>
             </button>
             <button
               type="button"
               className="v2-rail-btn"
               disabled={busy}
               onClick={() => void create('prompt')}
-              title="新建脚本/文字卡片"
+              title={ui('新建脚本/文字卡片')}
             >
               <FileText size={17} />
-              <small>文本</small>
+              <small>{ui('文本')}</small>
             </button>
             <div className="v2-rail-sep" />
             <button
@@ -1848,10 +1856,10 @@ export function App() {
               className="v2-rail-btn"
               disabled={localBusy || studioHasDraft || cardDrafts.current.size > 0}
               onClick={() => setModal('studio')}
-              title="打开 3D 摄影棚摆拍"
+              title={ui('打开 3D 摄影棚摆拍')}
             >
               <Box size={17} />
-              <small>摄影棚</small>
+              <small>{ui('摄影棚')}</small>
             </button>
           </aside>
 
@@ -1864,7 +1872,7 @@ export function App() {
                 setCanvasTool('select');
                 setPendingConnect(null);
               }}
-              title="框选与移动"
+              title={ui('框选与移动')}
             >
               <MousePointer2 size={13} />
             </button>
@@ -1875,7 +1883,7 @@ export function App() {
                 setCanvasTool('pan');
                 setPendingConnect(null);
               }}
-              title="抓手平移画布"
+              title={ui('抓手平移画布')}
             >
               <Hand size={13} />
             </button>
@@ -1884,7 +1892,7 @@ export function App() {
               type="button"
               disabled={busy || !historyTarget(graph.operations, 'undo')}
               onClick={() => void historyAction('undo')}
-              title={shortcutPrefs.platform === 'darwin' ? '撤销 (Cmd+Z)' : '撤销 (Ctrl+Z)'}
+              title={shortcutPrefs.platform === 'darwin' ? ui('撤销 (Cmd+Z)') : ui('撤销 (Ctrl+Z)')}
             >
               <Undo2 size={13} />
             </button>
@@ -1892,7 +1900,7 @@ export function App() {
               type="button"
               disabled={busy || !historyTarget(graph.operations, 'redo')}
               onClick={() => void historyAction('redo')}
-              title="重做"
+              title={ui('重做')}
             >
               <Redo2 size={13} />
             </button>
@@ -1901,15 +1909,15 @@ export function App() {
               type="button"
               disabled={busy || !graph.nodes.length}
               onClick={() => void arrange()}
-              title="一键整齐排列"
+              title={ui('一键整齐排列')}
             >
               <LayoutGrid size={13} />
-              <span>排列</span>
+              <span>{ui('排列')}</span>
             </button>
             <button
               type="button"
               onClick={() => flow.fitView({ padding: 0.22, maxZoom: 1, duration: 150 })}
-              title="总览全部卡片"
+              title={ui('总览全部卡片')}
             >
               <Maximize size={13} />
             </button>
@@ -1922,11 +1930,16 @@ export function App() {
               style={{ top: 58, left: '50%', right: 'auto', transform: 'translateX(-50%)' }}
             >
               <span>
-                已选 {pendingConnect.nodeIds.length} 个素材，点击目标分镜卡片即可
-                {pendingConnect.mode === 'disconnect' ? '解除引用' : '批量连线'}
+                {pendingConnect.mode === 'disconnect'
+                  ? ui('已选 {count} 个素材，点击目标分镜卡片即可解除引用', {
+                      count: pendingConnect.nodeIds.length
+                    })
+                  : ui('已选 {count} 个素材，点击目标分镜卡片即可批量连线', {
+                      count: pendingConnect.nodeIds.length
+                    })}
               </span>
               <button type="button" style={{ minHeight: 24, fontSize: 11.5 }} onClick={() => setPendingConnect(null)}>
-                取消
+                {ui('取消')}
               </button>
             </div>
           )}
@@ -1938,7 +1951,7 @@ export function App() {
               <span>
                 {busy
                   ? state.strictMerge?.locked
-                    ? '正在合并视频…'
+                    ? ui('正在合并视频…')
                     : activity
                   : toastMsg?.text}
               </span>
@@ -1954,10 +1967,11 @@ export function App() {
             >
               <Sparkles size={14} style={{ color: 'var(--v2-warn)' }} />
               <span>
-                {taskDraftRows
-                  .map(r => graph.nodes.find((n: Any) => n.id === r.nodeId)?.humanCode ?? '任务')
-                  .join('、')}{' '}
-                有未保存的微调
+                {ui('{items} 有未保存的微调', {
+                  items: taskDraftRows
+                    .map(r => graph.nodes.find((n: Any) => n.id === r.nodeId)?.humanCode ?? ui('任务'))
+                    .join(', ')
+                })}
               </span>
               <button
                 type="button"
@@ -1967,7 +1981,7 @@ export function App() {
                   if (n) locate(n);
                 }}
               >
-                去查看
+                {ui('去查看')}
               </button>
               <button
                 type="button"
@@ -1975,7 +1989,7 @@ export function App() {
                 style={{ minHeight: 24, fontSize: 11.5 }}
                 onClick={() => discardTaskFields(taskDraftRows.map(r => r.key))}
               >
-                放弃
+                {ui('放弃')}
               </button>
             </div>
           )}
@@ -1992,7 +2006,7 @@ export function App() {
               cardDrafts.current.size > 0
             }
             onChange={(taskNodeIds, ctx) =>
-              command({ type: 'merge.tasks.set', taskNodeIds }, '选片顺序已更新，请手动保存', ctx)
+              command({ type: 'merge.tasks.set', taskNodeIds }, ui('选片顺序已更新，请手动保存'), ctx)
             }
             onOrder={setContextOrder}
           />
@@ -2003,7 +2017,7 @@ export function App() {
             ref={canvasRoot}
             tabIndex={0}
             role="region"
-            aria-label="创作画布"
+            aria-label={ui('创作画布')}
             onKeyDownCapture={event => {
               if (shouldCancelCanvasDrag(event.nativeEvent, canvasDrag.current)) {
                 event.preventDefault();
@@ -2058,7 +2072,7 @@ export function App() {
               onConnectEnd={e => {
                 if (connected.current || !drag.current) return;
                 const target = (e.target as HTMLElement)?.closest('[data-port-id]') as HTMLElement | null;
-                if (!target) notify('请把连线拖到卡片边缘的圆点端口上', true);
+                if (!target) notify(ui('请把连线拖到卡片边缘的圆点端口上'), true);
               }}
               onNodeClick={(e, n) => {
                 if (pendingConnect) {
@@ -2141,6 +2155,13 @@ export function App() {
               maxZoom={2}
               colorMode={theme}
               proOptions={{ hideAttribution: true }}
+              ariaLabelConfig={{
+                'node.a11yDescription.default': ui('按 Enter 选中节点；方向键移动，Shift 加速。使用顶部键盘连线建立依赖。'),
+                'controls.fitView.ariaLabel': ui('适应全部'),
+                'controls.zoomIn.ariaLabel': ui('放大'),
+                'controls.zoomOut.ariaLabel': ui('缩小'),
+                'controls.interactive.ariaLabel': ui('切换交互')
+              }}
             >
               <Background
                 color={theme === 'dark' ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.12)'}
@@ -2167,18 +2188,18 @@ export function App() {
               <div className="v2-empty-canvas">
                 <div className="v2-empty-box">
                   <Sparkles size={26} style={{ color: 'var(--v2-accent)' }} />
-                  <h2 style={{ fontSize: 16 }}>画布已就绪，开始创作吧</h2>
+                  <h2 style={{ fontSize: 16 }}>{ui('画布已就绪，开始创作吧')}</h2>
                   <p className="v2-muted" style={{ fontSize: 12.5 }}>
-                    直接拖入本地图片/视频，新建视频分镜，或点击右上角让 AI 助手帮你自动搭好整套分镜。
+                    {ui('直接拖入本地图片/视频，新建视频分镜，或点击右上角让 AI 助手帮你自动搭好整套分镜。')}
                   </p>
                   <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                     <button type="button" className="v2-primary" disabled={busy} onClick={() => void create('generate.video')}>
                       <Film size={14} />
-                      <span>新建视频分镜</span>
+                      <span>{ui('新建视频分镜')}</span>
                     </button>
                     <button type="button" disabled={busy} onClick={() => void openImport()}>
                       <FolderOpen size={14} />
-                      <span>导入本地素材</span>
+                      <span>{ui('导入本地素材')}</span>
                     </button>
                   </div>
                 </div>
@@ -2246,7 +2267,7 @@ export function App() {
 
         {/* Lightweight On-Demand Right Detail Drawer */}
         {sideDrawer && chosen && chosen.kind !== 'compose.video' && (
-          <aside className="v2-side-drawer" aria-label="卡片详情">
+          <aside className="v2-side-drawer" aria-label={ui('卡片详情')}>
             <header className="v2-side-drawer-head">
               <div>
                 <strong style={{ fontSize: 13.5 }}>{chosen.humanCode} · {chosen.label}</strong>
@@ -2257,7 +2278,7 @@ export function App() {
             </header>
             <div className="v2-side-drawer-body">
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-                <span className="v2-muted">卡片名称</span>
+                <span className="v2-muted">{ui('卡片名称')}</span>
                 <input
                   disabled={busy}
                   key={chosen.id + chosen.label}
@@ -2269,7 +2290,7 @@ export function App() {
                   }}
                   onBlur={async e => {
                     if (e.target.value !== chosen.label) {
-                      const r = await command({ type: 'node.label', nodeId: chosen.id, label: e.target.value }, '已重命名');
+                      const r = await command({ type: 'node.label', nodeId: chosen.id, label: e.target.value }, ui('已重命名'));
                       if (r) {
                         draft.current = false;
                         syncDraftFlag();
@@ -2290,7 +2311,7 @@ export function App() {
                   onClick={() => void performQuickAction(quickTarget(graph, 'node', chosen.id, []), 'clone', true)}
                 >
                   <Copy size={13} />
-                  <span>复制</span>
+                  <span>{ui('复制')}</span>
                 </button>
                 <button
                   type="button"
@@ -2299,7 +2320,7 @@ export function App() {
                   onClick={() => void performQuickAction(quickTarget(graph, 'node', chosen.id, []), 'remove', true)}
                 >
                   <Trash2 size={13} />
-                  <span>删除</span>
+                  <span>{ui('删除')}</span>
                 </button>
               </div>
 
@@ -2330,7 +2351,7 @@ export function App() {
         <div className="v2-overlay" onClick={() => { setModal(null); setViewer(null); }}>
           <div className="v2-modal" onClick={e => e.stopPropagation()}>
             <header className="v2-modal-head">
-              <h2>{graph.nodes.find((n: Any) => n.id === viewer.nodeId)?.label ?? '媒体预览'}</h2>
+              <h2>{graph.nodes.find((n: Any) => n.id === viewer.nodeId)?.label ?? ui('媒体预览')}</h2>
               <button type="button" className="v2-ghost" onClick={() => { setModal(null); setViewer(null); }}>
                 <X size={16} />
               </button>
@@ -2340,7 +2361,7 @@ export function App() {
                 <V2Media
                   type={graph.mediaVersions[viewer.mid].type}
                   url={'canvas://media/' + viewer.mid}
-                  name="预览"
+                  name={ui('预览')}
                 />
               </div>
             </div>
@@ -2360,7 +2381,7 @@ export function App() {
                   onClick={async () => {
                     const r = await command(
                       { type: 'result.accept', nodeId: viewer.nodeId, resultId: viewer.resultId },
-                      '已采纳该版本'
+                      ui('已采纳该版本')
                     );
                     if (r) {
                       setModal(null);
@@ -2369,11 +2390,11 @@ export function App() {
                   }}
                 >
                   <Check size={14} />
-                  <span>采纳此版本</span>
+                  <span>{ui('采纳此版本')}</span>
                 </button>
               )}
               <button type="button" onClick={() => { setModal(null); setViewer(null); }}>
-                关闭
+                {ui('关闭')}
               </button>
             </footer>
           </div>
@@ -2385,7 +2406,7 @@ export function App() {
         <div className="v2-overlay" onClick={() => { draft.current = false; syncDraftFlag(); setModal(null); setEditor(null); }}>
           <div className="v2-modal" onClick={e => e.stopPropagation()}>
             <header className="v2-modal-head">
-              <h2>编辑文本内容</h2>
+              <h2>{ui('编辑文本内容')}</h2>
               <button type="button" className="v2-ghost" onClick={() => { draft.current = false; syncDraftFlag(); setModal(null); setEditor(null); }}>
                 <X size={16} />
               </button>
@@ -2403,19 +2424,19 @@ export function App() {
                 }}
               />
               <span className="v2-muted" style={{ fontSize: 12 }}>
-                {editor.text.length} / 32000 字符
+                {ui('{count} / 32000 字符', { count: editor.text.length })}
               </span>
             </div>
             <footer className="v2-modal-foot">
               <button type="button" onClick={() => { draft.current = false; syncDraftFlag(); setModal(null); setEditor(null); }}>
-                取消
+                {ui('取消')}
               </button>
               <button
                 type="button"
                 className="v2-primary"
                 disabled={busy}
                 onClick={async () => {
-                  const r = await command({ type: 'node.text', nodeId: editor.id, text: editor.text }, '文本已更新');
+                  const r = await command({ type: 'node.text', nodeId: editor.id, text: editor.text }, ui('文本已更新'));
                   if (r) {
                     draft.current = false;
                     syncDraftFlag();
@@ -2425,7 +2446,7 @@ export function App() {
                 }}
               >
                 <Check size={14} />
-                <span>保存文本</span>
+                <span>{ui('保存文本')}</span>
               </button>
             </footer>
           </div>
@@ -2437,7 +2458,7 @@ export function App() {
         <div className="v2-overlay">
           <div className="v2-modal" onClick={e => e.stopPropagation()}>
             <header className="v2-modal-head">
-              <h2>导入本地素材</h2>
+              <h2>{ui('导入本地素材')}</h2>
             </header>
             <div className="v2-modal-body">
               <BatchMaterialImport
@@ -2462,7 +2483,7 @@ export function App() {
         <div className="v2-overlay">
           <div className="v2-modal is-compact" onClick={e => e.stopPropagation()}>
             <header className="v2-modal-head">
-              <h2>{relocate ? '确认重新定位原文件' : '确认导入素材'}</h2>
+              <h2>{relocate ? ui('确认重新定位原文件') : ui('确认导入素材')}</h2>
             </header>
             <div className="v2-modal-body">
               <strong>{stage.name}</strong>
@@ -2480,7 +2501,7 @@ export function App() {
                   setRelocate(null);
                 }}
               >
-                取消
+                {ui('取消')}
               </button>
               <button
                 type="button"
@@ -2502,7 +2523,7 @@ export function App() {
                           ...(relocate ? { mediaVersionId: relocate } : {})
                         })
                       ),
-                    relocate ? '已重新定位原文件' : '素材已加入画布'
+                    relocate ? ui('已重新定位原文件') : ui('素材已加入画布')
                   );
                   if (r) {
                     setStage(null);
@@ -2511,7 +2532,7 @@ export function App() {
                   }
                 }}
               >
-                确认
+                {ui('确认')}
               </button>
             </footer>
           </div>
@@ -2523,19 +2544,22 @@ export function App() {
         <div className="v2-overlay" onClick={() => { setModal(null); setDeletePreview(null); }}>
           <div className="v2-modal is-compact" onClick={e => e.stopPropagation()}>
             <header className="v2-modal-head">
-              <h2>确认删除</h2>
+              <h2>{ui('确认删除')}</h2>
               <button type="button" className="v2-ghost" onClick={() => { setModal(null); setDeletePreview(null); }}>
                 <X size={16} />
               </button>
             </header>
             <div className="v2-modal-body">
               <p style={{ fontSize: 13 }}>
-                将删除 {deletePreview.nodeIds.length} 张卡片与 {deletePreview.removedEdgeIds.length} 条连线（随时可撤销，原生成记录保留）。
+                {ui('将删除 {nodes} 张卡片与 {edges} 条连线（随时可撤销，原生成记录保留）。', {
+                  nodes: deletePreview.nodeIds.length,
+                  edges: deletePreview.removedEdgeIds.length
+                })}
               </p>
             </div>
             <footer className="v2-modal-foot">
               <button type="button" onClick={() => { setModal(null); setDeletePreview(null); }}>
-                取消
+                {ui('取消')}
               </button>
               <button
                 type="button"
@@ -2544,21 +2568,21 @@ export function App() {
                 onClick={async () => {
                   try {
                     const op = confirmDeletion(current.current, deletePreview);
-                    const r = await command(op, '已删除（可撤销）');
+                    const r = await command(op, ui('已删除（可撤销）'));
                     if (r) {
                       setSelection(old => old.filter(id => r.state.graph.nodes.some((n: Any) => n.id === id)));
                       setEdgeIds(old => old.filter(id => r.state.graph.edges.some((e: Any) => e.id === id)));
                       setSideDrawer(false);
                     }
                   } catch (e: any) {
-                    notify(e.message, true);
+                    notify(ui(e.message), true);
                   } finally {
                     setModal(null);
                     setDeletePreview(null);
                   }
                 }}
               >
-                确认删除
+                {ui('确认删除')}
               </button>
             </footer>
           </div>
@@ -2572,7 +2596,7 @@ export function App() {
             <header className="v2-modal-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <HardDrive size={17} />
-                <h2>项目备份与恢复</h2>
+                <h2>{ui('项目备份与恢复')}</h2>
               </div>
               <button type="button" className="v2-ghost" onClick={() => setModal(null)}>
                 <X size={16} />
@@ -2580,18 +2604,20 @@ export function App() {
             </header>
             <div className="v2-modal-body">
               <p className="v2-muted" style={{ fontSize: 12.5 }}>
-                当前已保存版本 r{state.libraryRevision}。备份只打包已保存的内容，恢复时会新建独立副本，绝不覆盖原文件。
+                {ui('当前已保存版本 r{rev}。备份只打包已保存的内容，恢复时会新建独立副本，绝不覆盖原文件。', {
+                  rev: state.libraryRevision
+                })}
               </p>
               <button
                 type="button"
                 className="v2-primary"
                 disabled={busy || !state.commit}
                 onClick={async () => {
-                  const r = await task(() => unwrap(api.backup()), '已创建完整备份');
+                  const r = await task(() => unwrap(api.backup()), ui('已创建完整备份'));
                   if (r) setBackups(await unwrap(api.listBackups()));
                 }}
               >
-                立即创建新备份
+                {ui('立即创建新备份')}
               </button>
               {backups.length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -2601,26 +2627,26 @@ export function App() {
                       className="v2-engine-card"
                       style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px' }}
                     >
-                      <span style={{ fontSize: 12.5 }}>备份 v{b.capturedRevision}</span>
+                      <span style={{ fontSize: 12.5 }}>{ui('备份 v{rev}', { rev: b.capturedRevision })}</span>
                       <button
                         type="button"
                         style={{ fontSize: 12 }}
                         disabled={busy}
                         onClick={async () => {
-                          const r = await task(() => unwrap(api.restoreBackup(b.id)), '已恢复到新副本');
+                          const r = await task(() => unwrap(api.restoreBackup(b.id)), ui('已恢复到新副本'));
                           if (r) {
                             setRestored(r);
                             setModal('restored');
                           }
                         }}
                       >
-                        恢复到新副本
+                        {ui('恢复到新副本')}
                       </button>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="v2-muted" style={{ fontSize: 12 }}>还没有历史备份。</p>
+                <p className="v2-muted" style={{ fontSize: 12 }}>{ui('还没有历史备份。')}</p>
               )}
             </div>
           </div>
@@ -2631,22 +2657,22 @@ export function App() {
         <div className="v2-overlay" onClick={() => setModal(null)}>
           <div className="v2-modal is-compact" onClick={e => e.stopPropagation()}>
             <header className="v2-modal-head">
-              <h2>恢复副本已就绪</h2>
+              <h2>{ui('恢复副本已就绪')}</h2>
             </header>
             <div className="v2-modal-body">
               <p className="v2-muted" style={{ fontSize: 12.5 }}>
-                已安全恢复至：{restored.relativePath}。原项目文件完全保留。
+                {ui('已安全恢复至：{path}。原项目文件完全保留。', { path: restored.relativePath })}
               </p>
             </div>
             <footer className="v2-modal-foot">
-              <button type="button" onClick={() => setModal(null)}>留在当前项目</button>
+              <button type="button" onClick={() => setModal(null)}>{ui('留在当前项目')}</button>
               <button
                 type="button"
                 className="v2-primary"
                 disabled={busy || state.dirty}
                 onClick={() => void task(() => unwrap(api.openRestored(restored.id)))}
               >
-                打开恢复副本
+                {ui('打开恢复副本')}
               </button>
             </footer>
           </div>

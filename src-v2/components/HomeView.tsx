@@ -87,11 +87,11 @@ export function HomeView({
         <div className="v2-topbar-left">
           <div className="v2-brand-static">
             <span className="v2-brand-mark" aria-hidden="true">A</span>
-            <span className="v2-brand-title">AICG 工作台</span>
+            <span className="v2-brand-title">{ui('AICG 工作台')}</span>
           </div>
           <span className="v2-topbar-sep" aria-hidden="true">·</span>
           <small className="v2-muted" style={{ fontSize: 11.5, whiteSpace: 'nowrap' }}>
-            AI 助手协作 · 画布分镜 · 一键成片
+            {ui('AI 助手协作 · 画布分镜 · 一键成片')}
           </small>
         </div>
         <div className="v2-topbar-right">
@@ -99,14 +99,19 @@ export function HomeView({
             type="button"
             className="v2-theme-toggle"
             onClick={onToggleTheme}
-            title={theme === 'dark' ? '切换至 Lovart 浅色画室' : '切换至 LibTV 暗色磨砂'}
+            title={theme === 'dark' ? ui('切换至 Lovart 浅色画室') : ui('切换至 LibTV 暗色磨砂')}
           >
             {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
-            <span>{theme === 'dark' ? '浅色画室' : '暗色磨砂'}</span>
+            <span>{theme === 'dark' ? ui('浅色画室') : ui('暗色磨砂')}</span>
           </button>
-          <button type="button" className="v2-top-btn" onClick={() => onOpenSettings('engines')}>
+          <button
+            type="button"
+            className="v2-top-btn"
+            data-v2-action="open-settings"
+            onClick={() => onOpenSettings('engines')}
+          >
             <Settings size={13} />
-            <span>设置中心</span>
+            <span>{ui('设置中心')}</span>
           </button>
         </div>
       </header>
@@ -115,8 +120,8 @@ export function HomeView({
         <div className="v2-home-inner">
           <section className="v2-home-hero">
             <div>
-              <h1>你的创作空间</h1>
-              <p>打开一个项目，让 AI 助手帮你建分镜、连素材、写提示词；你只需轻松点选和确认。</p>
+              <h1>{ui('你的创作空间')}</h1>
+              <p>{ui('打开一个项目，让 AI 助手帮你建分镜、连素材、写提示词；你只需轻松点选和确认。')}</p>
             </div>
 
             <form className="v2-home-create" onSubmit={submitCreate}>
@@ -126,7 +131,7 @@ export function HomeView({
                 maxLength={160}
                 disabled={busy || creating}
                 autoComplete="off"
-                placeholder="输入新项目名称，如：夕阳车站短片…"
+                placeholder={ui('输入新项目名称，如：夕阳车站短片…')}
                 onChange={e => {
                   setName(e.target.value);
                   if (error) setError('');
@@ -138,35 +143,35 @@ export function HomeView({
                 disabled={busy || creating || !name.trim()}
               >
                 <Plus size={15} />
-                <span>{creating ? '建立中…' : '新建项目'}</span>
+                <span>{creating ? ui('建立中…') : ui('新建项目')}</span>
               </button>
             </form>
           </section>
 
           {error && (
             <div role="alert" style={{ color: 'var(--v2-danger)', fontSize: 12.5 }}>
-              {error}
+              {ui(error)}
             </div>
           )}
 
           {/* 30-Second Creator Readiness Strip */}
-          <section className="v2-home-ready-strip" aria-label="创作准备状态">
+          <section className="v2-home-ready-strip" aria-label={ui('创作准备状态')}>
             <div className="v2-ready-card">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <Cpu size={18} style={{ color: 'var(--v2-accent)' }} />
                 <div>
-                  <strong>创作引擎（生图 / 生视频）</strong>
+                  <strong>{ui('创作引擎（生图 / 生视频）')}</strong>
                   <small>
                     {engineCount === null
-                      ? '正在读取…'
+                      ? ui('正在读取…')
                       : engineCount > 0
-                        ? `已配置 ${engineCount} 个可用模型`
-                        : '点右侧 30 秒填入模型密钥即可开用'}
+                        ? ui('已配置 {count} 个可用模型', { count: engineCount })
+                        : ui('点右侧 30 秒填入模型密钥即可开用')}
                   </small>
                 </div>
               </div>
               <button type="button" onClick={() => onOpenSettings('engines')}>
-                {engineCount ? '管理模型' : '去配置'}
+                {engineCount ? ui('管理模型') : ui('去配置')}
               </button>
             </div>
 
@@ -174,18 +179,18 @@ export function HomeView({
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <Sparkles size={18} style={{ color: 'var(--v2-accent)' }} />
                 <div>
-                  <strong>AI 助手接入</strong>
+                  <strong>{ui('AI 助手接入')}</strong>
                   <small>
                     {agentCount === null
-                      ? '正在读取…'
+                      ? ui('正在读取…')
                       : agentCount > 0
-                        ? `已授权 ${agentCount} 个本机 AI 助手`
-                        : '授权你的 AI 助手自动操作画布'}
+                        ? ui('已授权 {count} 个本机 AI 助手', { count: agentCount })
+                        : ui('授权你的 AI 助手自动操作画布')}
                   </small>
                 </div>
               </div>
               <button type="button" onClick={() => onOpenSettings('agent')}>
-                {agentCount ? '查看授权' : '连接助手'}
+                {agentCount ? ui('查看授权') : ui('连接助手')}
               </button>
             </div>
           </section>
@@ -193,9 +198,9 @@ export function HomeView({
           {/* Project Cards */}
           <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <h2 style={{ fontSize: 15, fontWeight: 650 }}>我的项目</h2>
+              <h2 style={{ fontSize: 15, fontWeight: 650 }}>{ui('我的项目')}</h2>
               <span className="v2-muted" style={{ fontSize: 12 }}>
-                共 {projects.length} 个项目
+                {ui('共 {count} 个项目', { count: projects.length })}
               </span>
             </div>
 
@@ -213,13 +218,13 @@ export function HomeView({
                       onClick={() => onOpenProject(p.id)}
                     >
                       <div className={`v2-project-cover v2-cover-${idx % 4}`}>
-                        <span>{count} 个创作任务</span>
-                        <span>进入画布</span>
+                        <span>{ui('{count} 个创作任务', { count })}</span>
+                        <span>{ui('进入画布')}</span>
                       </div>
                       <div className="v2-project-body">
                         <div style={{ minWidth: 0 }}>
                           <strong>{title}</strong>
-                          <small>{p.description || '素材、分镜与成片，在同一画布接续创作'}</small>
+                          <small>{p.description || ui('素材、分镜与成片，在同一画布接续创作')}</small>
                         </div>
                         <ArrowRight size={16} className="v2-muted" />
                       </div>
@@ -231,8 +236,8 @@ export function HomeView({
               <div className="v2-ready-card" style={{ padding: 28, justifyContent: 'center', textAlign: 'center' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
                   <FolderOpen size={28} className="v2-muted" />
-                  <strong>还没有项目</strong>
-                  <small>在右上角输入项目名称，点「新建项目」就能进入空白画布开始创作。</small>
+                  <strong>{ui('还没有项目')}</strong>
+                  <small>{ui('在右上角输入项目名称，点「新建项目」就能进入空白画布开始创作。')}</small>
                 </div>
               </div>
             )}

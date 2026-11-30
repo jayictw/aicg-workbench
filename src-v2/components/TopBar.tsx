@@ -74,12 +74,12 @@ export function TopBar({
 
   const agentText =
     pendingCount > 0
-      ? `AI 助手 · ${pendingCount} 项待确认`
+      ? ui('AI 助手 · {count} 项待确认', { count: pendingCount })
       : view.kind === 'connected'
-        ? 'AI 助手已就绪'
+        ? ui('AI 助手已就绪')
         : view.kind === 'connecting'
-          ? '等待 AI 助手连入'
-          : 'AI 助手协作';
+          ? ui('等待 AI 助手连入')
+          : ui('AI 助手协作');
 
   const nativeControls = Boolean(api?.windowChrome?.nativeControls);
 
@@ -90,11 +90,11 @@ export function TopBar({
           type="button"
           className="v2-brand-btn"
           aria-label={ui('返回工作台首頁')}
-          title="返回项目首页"
+          title={ui('返回项目首页')}
           onClick={onHome}
         >
           <span className="v2-brand-mark" aria-hidden="true">A</span>
-          <span className="v2-brand-title">AICG 工作台</span>
+          <span className="v2-brand-title">{ui('AICG 工作台')}</span>
         </button>
         <span className="v2-topbar-sep" aria-hidden="true">/</span>
         <select
@@ -106,7 +106,7 @@ export function TopBar({
         >
           {(workspace?.projects ?? []).map((p: Any) => (
             <option key={p.id} value={p.id}>
-              {p.name || '未命名项目'}
+              {p.name || ui('未命名項目')}
             </option>
           ))}
         </select>
@@ -120,7 +120,7 @@ export function TopBar({
             (pendingCount > 0 ? ' has-pending' : connected ? ' is-connected' : '')
           }
           onClick={onOpenAgent}
-          title="打开 AI 助手协作与审批中心"
+          title={ui('打开 AI 助手协作与审批中心')}
         >
           <span className="v2-status-dot" />
           <Sparkles size={12} />
@@ -131,11 +131,11 @@ export function TopBar({
           type="button"
           className="v2-theme-toggle"
           onClick={onToggleTheme}
-          title={theme === 'dark' ? '切换至 Lovart 浅色画室' : '切换至 LibTV 暗色磨砂'}
-          aria-label="切换深浅外观"
+          title={theme === 'dark' ? ui('切换至 Lovart 浅色画室') : ui('切换至 LibTV 暗色磨砂')}
+          aria-label={ui('切换深浅外观')}
         >
           {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
-          <span>{theme === 'dark' ? '浅色' : '暗色'}</span>
+          <span>{theme === 'dark' ? ui('浅色') : ui('暗色')}</span>
         </button>
 
         <button
@@ -143,21 +143,22 @@ export function TopBar({
           className={'v2-top-btn' + (dirty ? ' v2-primary' : '')}
           disabled={busy || !dirty}
           onClick={onSave}
-          title={dirty ? '有未保存修改，点击手动保存项目' : '项目已保存'}
+          title={dirty ? ui('有未保存修改，点击手动保存项目') : ui('项目已保存')}
         >
           {dirty && <span className="v2-dirty-dot" />}
           <Save size={13} />
-          <span>{dirty ? '保存' : '已保存'}</span>
+          <span>{dirty ? ui('保存') : ui('已保存')}</span>
         </button>
 
         <button
           type="button"
           className="v2-top-btn"
+          data-v2-action="open-settings"
           onClick={() => onOpenSettings('engines')}
-          title="模型密钥、AI 助手接入与备份设置"
+          title={ui('模型密钥、AI 助手接入与备份设置')}
         >
           <Settings size={13} />
-          <span>设置</span>
+          <span>{ui('设置')}</span>
         </button>
 
         {!nativeControls && (
@@ -165,7 +166,7 @@ export function TopBar({
             type="button"
             className="v2-top-btn v2-ghost"
             aria-label={ui('退出画布')}
-            title="退出工作台"
+            title={ui('退出工作台')}
             onClick={onExit}
           >
             <LogOut size={14} />

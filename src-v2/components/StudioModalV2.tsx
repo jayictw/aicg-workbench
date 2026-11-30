@@ -131,7 +131,7 @@ export function StudioModalV2({
   const [redoId, setRedoId] = useState<string | null>(null);
   const [record, setRecord] = useState<StudioRecord | null>(null);
   const [scene, setScene] = useState<StageSettings>(initial);
-  const [status, setStatus] = useState('正在加载 3D 摄影棚…');
+  const [status, setStatus] = useState(() => ui('正在加载 3D 摄影棚…'));
   const [busy, setBusy] = useState(true);
   const [ready, setReady] = useState(false);
   const [fatal, setFatal] = useState('');
@@ -188,7 +188,7 @@ export function StudioModalV2({
       const next = f(structuredClone(s));
       const count = next.people?.persons.length ?? 0;
       if (count > spatialContract.maximumPersons && count >= (s.people?.persons.length ?? 0)) {
-        setStatus('每个摄影棚最多支持 4 个人偶');
+        setStatus(ui('每个摄影棚最多支持 4 个人偶'));
         return s;
       }
       return next;
@@ -266,7 +266,7 @@ export function StudioModalV2({
           assertRecord(r, owner, studioId);
           const old = recordRef.current;
           if (old && studioRefreshConflict(sceneRef.current, old.scene, r.scene)) {
-            setStatus('画布场景已有新变动，本地调整已保留');
+            setStatus(ui('画布场景已有新变动，本地调整已保留'));
             return;
           }
           if (old && r.sceneRevision < old.sceneRevision) return;
@@ -301,7 +301,7 @@ export function StudioModalV2({
         assertRecord(r, owner, studioId);
         setRecord(r);
         setScene(r.scene ?? initial());
-        setStatus('已就绪 · 拖拽左侧调整人偶与机位，右侧实时预览画面');
+        setStatus(ui('已就绪 · 拖拽左侧调整人偶与机位，右侧实时预览画面'));
         setBusy(false);
       })
       .catch(e => {
@@ -436,9 +436,9 @@ export function StudioModalV2({
 
   async function apply() {
     assertPersonCapacity(sceneRef.current);
-    if (!record) throw Error('构图尚未加载');
+    if (!record) throw Error(ui('构图尚未加载'));
     const issues = stageIssues(sceneRef.current);
-    if (issues.length) throw Error(issues.join('；'));
+    if (issues.length) throw Error(issues.map((x: string) => ui(x)).join('; '));
     if (signature(sceneRef.current) === signature(record.scene)) return record;
     const r = assertRecord(
       await adapter.applyStudio({
@@ -499,12 +499,12 @@ export function StudioModalV2({
     const invalid = shellRef.current?.querySelector<HTMLInputElement>('input:invalid');
     if (kind !== 'retry' && invalid) {
       invalid.reportValidity();
-      setStatus('请检查输入的数值范围');
+      setStatus(ui('请检查输入的数值范围'));
       return;
     }
     locked.current = true;
     setBusy(true);
-    setStatus(kind === 'apply' ? '正在保存构图…' : '正在渲染参考图并加入画布…');
+    setStatus(kind === 'apply' ? ui('正在保存构图…') : ui('正在渲染参考图并加入画布…'));
     const controller = new AbortController();
     abort.current = controller;
     let dispatch = false;
@@ -515,8 +515,8 @@ export function StudioModalV2({
         if (mounted.current) {
           setUncertain(false);
           pendingPublish.current = null;
-          setPublication(`已加入画布${out.nodeId ? '' : '素材库'}`);
-          setStatus('参考图已导出到画布，返回后记得手动保存项目');
+          setPublication(out.nodeId ? ui('已加入画布') : ui('已加入画布素材库'));
+          setStatus(ui('参考图已导出到画布，返回后记得手动保存项目'));
         }
         return;
       }
@@ -530,7 +530,7 @@ export function StudioModalV2({
         throw Object.assign(Error('Studio changed before capture'), { code: 'MCP_STUDIO_CONFLICT' });
       }
       if (kind === 'apply') {
-        if (mounted.current) setStatus('构图已应用，返回画布后记得手动保存项目');
+        if (mounted.current) setStatus(ui('构图已应用，返回画布后记得手动保存项目'));
         return;
       }
       const captured = await engine.current!.captureReference(
@@ -539,7 +539,7 @@ export function StudioModalV2({
         controller.signal
       );
       const pngBytes = new Uint8Array(await captured.blob.arrayBuffer());
-      if (controller.signal.aborted) throw Error('已取消导出');
+      if (controller.signal.aborted) throw Error(ui('已取消导出'));
       const pngSha256 = await sha256(pngBytes);
       const source = await studioSource(applied, pngSha256, captured.width, captured.height);
       const q: StudioPublish = {
@@ -552,7 +552,7 @@ export function StudioModalV2({
         pngBytes,
         pngSha256,
         ...source,
-        name: request?.name ?? '摄影棚构图',
+        name: request?.name ?? ui('摄影棚构图'),
         usage: 'studio'
       };
       pendingPublish.current = q;
@@ -560,8 +560,8 @@ export function StudioModalV2({
       const out = await adapter.publishStudioPng(q);
       pendingPublish.current = null;
       if (mounted.current) {
-        setPublication(out.nodeId ? '已导出到画布' : '已存入素材库');
-        setStatus('参考图已加入画布！返回画布即可直接连线生成视频/图片');
+        setPublication(out.nodeId ? ui('已导出到画布') : ui('已存入素材库'));
+        setStatus(ui('参考图已加入画布！返回画布即可直接连线生成视频/图片'));
       }
     } catch (e) {
       if (request) {
@@ -575,14 +575,14 @@ export function StudioModalV2({
           .catch(() => {});
       }
       if (mounted.current) {
-        setStatus(e instanceof Error ? e.message : String(e));
+        setStatus(ui(e instanceof Error ? e.message : String(e)));
         const code = (e as { code?: string }).code ?? '';
         if (code === 'STUDIO_PUBLISH_PARTIAL') {
           setPartial(true);
           setUncertain(false);
         } else if (dispatch && !rejectedPublishCodes.has(code)) {
           setUncertain(true);
-          setStatus('导出结果尚未确认，请点击「查询导出回执」');
+          setStatus(ui('导出结果尚未确认，请点击「查询导出回执」'));
         } else {
           pendingPublish.current = null;
           setUncertain(false);
@@ -615,10 +615,10 @@ export function StudioModalV2({
         setRecord(r);
         setScene(r.scene ?? initial());
         setRedoId(redoId ? null : r.receipt?.requestId ?? null);
-        setStatus(redoId ? '已重做构图' : '已撤销上次构图');
+        setStatus(redoId ? ui('已重做构图') : ui('已撤销上次构图'));
       }
     } catch (e) {
-      if (mounted.current) setStatus(e instanceof Error ? e.message : String(e));
+      if (mounted.current) setStatus(ui(e instanceof Error ? e.message : String(e)));
     } finally {
       locked.current = false;
       if (mounted.current) setBusy(false);
@@ -632,14 +632,14 @@ export function StudioModalV2({
       return { ...s, camera: { ...s.camera, position, aim: 'target' } };
     });
     const preset = cameraPresets.find(p => p.key === presetKey);
-    setStatus(`已切换至「${preset?.label ?? presetKey}」机位`);
+    setStatus(ui('已切换至「{view}」机位', { view: ui(preset?.label ?? presetKey) }));
   }
 
   function cameraAim(checked: boolean) {
     const rotation = engine.current?.orientation('camera') ?? scene.camera.rotation;
     change(s => ({ ...s, camera: { ...s.camera, aim: checked ? 'target' : 'free', rotation } }));
     setMode('translate');
-    setStatus(checked ? '相机已锁定朝向主体' : '相机已切换为自由朝向');
+    setStatus(checked ? ui('相机已锁定朝向主体') : ui('相机已切换为自由朝向'));
   }
 
   function safeClose() {
@@ -658,29 +658,31 @@ export function StudioModalV2({
   const disabledAll = busy || contentLocked || Boolean(fatal) || unsupported || uncertain || partial;
 
   return (
-    <div className="v2-studio-backdrop" role="dialog" aria-label="3D 摄影棚" aria-busy={busy}>
+    <div className="v2-studio-backdrop" role="dialog" aria-label={ui('3D 摄影棚')} aria-busy={busy}>
       <div className="v2-studio-shell" ref={shellRef}>
         {/* Clean Top Header with Quick Manipulator Toolbar */}
         <header className="v2-studio-head">
           <div className="v2-studio-head-left">
             <Box size={18} style={{ color: 'var(--v2-accent)' }} />
-            <h2>3D 摄影棚</h2>
+            <h2>{ui('3D 摄影棚')}</h2>
             <span className="v2-badge">
-              {scene.version === 3 ? `多人 · ${scene.people?.persons.length ?? 0}/4` : '单人构图'}
+              {scene.version === 3
+                ? ui('多人 · {count}/4', { count: scene.people?.persons.length ?? 0 })
+                : ui('单人构图')}
             </span>
-            {draft && <span className="v2-badge is-warn">有未应用调整</span>}
+            {draft && <span className="v2-badge is-warn">{ui('有未应用调整')}</span>}
           </div>
 
           {/* Quick Gizmo & Pose Toolbar */}
           <div className="v2-studio-toolbar">
-            <div className="v2-seg-group" aria-label="选中操作对象">
+            <div className="v2-seg-group" aria-label={ui('选中操作对象')}>
               <button
                 type="button"
                 className={'v2-seg-btn' + (selected === 'subject' ? ' is-active' : '')}
                 disabled={disabledAll}
                 onClick={() => setSelected('subject')}
               >
-                <User size={12} /> 人物
+                <User size={12} /> {ui('人物')}
               </button>
               <button
                 type="button"
@@ -691,7 +693,7 @@ export function StudioModalV2({
                   setSelected('camera');
                 }}
               >
-                <Camera size={12} /> 相机
+                <Camera size={12} /> {ui('相机')}
               </button>
               <button
                 type="button"
@@ -702,11 +704,11 @@ export function StudioModalV2({
                   setSelected('light');
                 }}
               >
-                <Sun size={12} /> 灯光
+                <Sun size={12} /> {ui('灯光')}
               </button>
             </div>
 
-            <div className="v2-seg-group" aria-label="操作模式">
+            <div className="v2-seg-group" aria-label={ui('操作模式')}>
               <button
                 type="button"
                 className={'v2-seg-btn' + (!poseEditing && mode === 'translate' ? ' is-active' : '')}
@@ -716,7 +718,7 @@ export function StudioModalV2({
                   setMode('translate');
                 }}
               >
-                <Move size={12} /> 移动
+                <Move size={12} /> {ui('移动')}
               </button>
               <button
                 type="button"
@@ -727,7 +729,7 @@ export function StudioModalV2({
                   setMode('rotate');
                 }}
               >
-                <RotateCw size={12} /> 旋转
+                <RotateCw size={12} /> {ui('旋转')}
               </button>
               {canEditPose && (
                 <button
@@ -740,7 +742,7 @@ export function StudioModalV2({
                     setActiveTab('subject');
                   }}
                 >
-                  <Sparkles size={12} /> {poseEditing ? '调姿中' : '调关节'}
+                  <Sparkles size={12} /> {poseEditing ? ui('调姿中') : ui('调关节')}
                 </button>
               )}
             </div>
@@ -753,10 +755,10 @@ export function StudioModalV2({
                 style={{ fontSize: 12 }}
                 disabled={busy || contentLocked || draft || !record?.receipt || uncertain}
                 onClick={() => void undoScene()}
-                title={redoId ? '重做上次构图' : '撤销上次构图'}
+                title={redoId ? ui('重做上次构图') : ui('撤销上次构图')}
               >
                 <Undo2 size={13} />
-                <span>{redoId ? '重做' : '撤销'}</span>
+                <span>{redoId ? ui('重做') : ui('撤销')}</span>
               </button>
             )}
             <button
@@ -766,7 +768,7 @@ export function StudioModalV2({
               onClick={() => void action('apply')}
             >
               <Check size={13} />
-              <span>仅应用</span>
+              <span>{ui('仅应用')}</span>
             </button>
             <button
               type="button"
@@ -776,28 +778,28 @@ export function StudioModalV2({
               onClick={() => void action('export')}
             >
               {busy ? <Loader2 size={13} className="v2-spin" /> : <Download size={13} />}
-              <span>导出参考图到画布</span>
+              <span>{ui('导出参考图到画布')}</span>
             </button>
             <button
               type="button"
               className="v2-ghost"
               disabled={busy || uncertain || posePending}
               onClick={safeClose}
-              title={draft ? '返回画布（不保存本次未应用调整）' : '返回画布'}
+              title={draft ? ui('返回画布（不保存本次未应用调整）') : ui('返回画布')}
             >
               <X size={16} />
-              <span style={{ fontSize: 12 }}>返回画布</span>
+              <span style={{ fontSize: 12 }}>{ui('返回画布')}</span>
             </button>
           </div>
         </header>
 
         {/* Rare Alerts Only */}
-        {contentLocked && <div className="v2-studio-alert">当前正在合并成片，摄影棚暂为只读查看。</div>}
+        {contentLocked && <div className="v2-studio-alert">{ui('当前正在合并成片，摄影棚暂为只读查看。')}</div>}
         {fatal && <div className="v2-studio-alert" role="alert">{uiErrorSummary(fatal, 'STUDIO_VIEW_FAILED')}</div>}
-        {unsupported && <div className="v2-studio-alert">此场景含外部 GLB/HDR 来源，已保留原数据不覆盖。</div>}
+        {unsupported && <div className="v2-studio-alert">{ui('此场景含外部 GLB/HDR 来源，已保留原数据不覆盖。')}</div>}
         {overCapacity && (
           <div className="v2-studio-alert">
-            场景内人物超过 4 人上限，请先删减至 4 人以内后再应用。
+            {ui('场景内人物超过 4 人上限，请先删减至 4 人以内后再应用。')}
           </div>
         )}
 
@@ -806,9 +808,9 @@ export function StudioModalV2({
           <div className="v2-studio-viewports" ref={host} data-testid="studio-renderer">
             <div className="v2-studio-pane">
               <div className="v2-studio-pane-bar">
-                <span className="v2-studio-pane-pill">场景与机位编辑</span>
+                <span className="v2-studio-pane-pill">{ui('场景与机位编辑')}</span>
                 <span className="v2-studio-pane-pill v2-muted" style={{ fontWeight: 500 }}>
-                  {poseEditing ? '点选人偶关节拖拽摆姿' : '左键拖拽 · 滚轮缩放'}
+                  {poseEditing ? ui('点选人偶关节拖拽摆姿') : ui('左键拖拽 · 滚轮缩放')}
                 </span>
               </div>
               <div ref={left} className="v2-studio-canvas-slot" />
@@ -816,7 +818,7 @@ export function StudioModalV2({
 
             <div className="v2-studio-pane">
               <div className="v2-studio-pane-bar">
-                <span className="v2-studio-pane-pill">拍摄实时取景</span>
+                <span className="v2-studio-pane-pill">{ui('拍摄实时取景')}</span>
                 <span className="v2-studio-pane-pill">
                   {scene.ratio} · {scene.camera.focalLengthMm ?? 35}mm
                 </span>
@@ -833,21 +835,21 @@ export function StudioModalV2({
                 className={'v2-studio-tab' + (activeTab === 'subject' ? ' is-active' : '')}
                 onClick={() => setActiveTab('subject')}
               >
-                <User size={13} /> 人物姿势
+                <User size={13} /> {ui('人物姿势')}
               </button>
               <button
                 type="button"
                 className={'v2-studio-tab' + (activeTab === 'camera' ? ' is-active' : '')}
                 onClick={() => setActiveTab('camera')}
               >
-                <Camera size={13} /> 机位构图
+                <Camera size={13} /> {ui('机位构图')}
               </button>
               <button
                 type="button"
                 className={'v2-studio-tab' + (activeTab === 'lighting' ? ' is-active' : '')}
                 onClick={() => setActiveTab('lighting')}
               >
-                <Sun size={13} /> 灯光背景
+                <Sun size={13} /> {ui('灯光背景')}
               </button>
             </nav>
 
@@ -858,17 +860,17 @@ export function StudioModalV2({
                   {scene.version !== 3 ? (
                     <div className="v2-studio-section">
                       <div className="v2-studio-section-title">
-                        <span>主体类型</span>
+                        <span>{ui('主体类型')}</span>
                         <button
                           type="button"
                           style={{ minHeight: 24, fontSize: 11, padding: '1px 8px' }}
                           disabled={scene.subject.kind !== 'builtin' || scene.subject.id !== 'person'}
                           onClick={() => {
                             change(s => enablePeople(s, studioId, 'person-' + crypto.randomUUID()));
-                            setStatus('已升级为多人偶场景（最多支持 4 人）');
+                            setStatus(ui('已升级为多人偶场景（最多支持 4 人）'));
                           }}
                         >
-                          <Users size={12} /> 启用多人偶
+                          <Users size={12} /> {ui('启用多人偶')}
                         </button>
                       </div>
                       <div className="v2-chip-grid">
@@ -891,12 +893,12 @@ export function StudioModalV2({
                               }))
                             }
                           >
-                            {item.label}
+                            {ui(item.label)}
                           </button>
                         ))}
                       </div>
                       <label className="v2-studio-field">
-                        <span>主体朝向：{Math.round(root.rotation[1])}°</span>
+                        <span>{ui('主体朝向：{deg}°', { deg: Math.round(root.rotation[1]) })}</span>
                         <input
                           className="v2-studio-range"
                           type="range"
@@ -918,7 +920,7 @@ export function StudioModalV2({
                   ) : (
                     <div className="v2-studio-section">
                       <div className="v2-studio-section-title">
-                        <span>人物列表 ({scene.people!.persons.length}/4)</span>
+                        <span>{ui('人物列表 ({count}/4)', { count: scene.people!.persons.length })}</span>
                         <button
                           type="button"
                           style={{ minHeight: 24, fontSize: 11, padding: '1px 8px' }}
@@ -931,7 +933,11 @@ export function StudioModalV2({
                                 ...s.people!,
                                 persons: [
                                   ...s.people!.persons,
-                                  newPerson(studioId, '人物' + String(s.people!.persons.length + 1).padStart(2, '0'), id)
+                                  newPerson(
+                                    studioId,
+                                    ui('人物{n}', { n: String(s.people!.persons.length + 1).padStart(2, '0') }),
+                                    id
+                                  )
                                 ]
                               }
                             }));
@@ -939,7 +945,7 @@ export function StudioModalV2({
                             setSelected('subject');
                           }}
                         >
-                          <Plus size={12} /> 新增
+                          <Plus size={12} /> {ui('新增')}
                         </button>
                       </div>
 
@@ -974,7 +980,7 @@ export function StudioModalV2({
                           <>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'end' }}>
                               <label className="v2-studio-field">
-                                <span>名称</span>
+                                <span>{ui('名称')}</span>
                                 <input
                                   value={currentPerson.name}
                                   required
@@ -984,7 +990,7 @@ export function StudioModalV2({
                               </label>
                               <input
                                 type="color"
-                                aria-label="人物标记色"
+                                aria-label={ui('人物标记色')}
                                 style={{ width: 34, height: 34, padding: 2 }}
                                 value={currentPerson.color}
                                 onChange={e => updateP({ color: e.target.value })}
@@ -1008,7 +1014,7 @@ export function StudioModalV2({
                                   setPersonId(id);
                                 }}
                               >
-                                <Copy size={12} /> 复制
+                                <Copy size={12} /> {ui('复制')}
                               </button>
                               <button
                                 type="button"
@@ -1025,19 +1031,19 @@ export function StudioModalV2({
                                   setPersonId(null);
                                 }}
                               >
-                                <Trash2 size={12} /> 删除
+                                <Trash2 size={12} /> {ui('删除')}
                               </button>
                             </div>
 
                             <details>
                               <summary className="v2-muted" style={{ cursor: 'pointer', fontSize: 11.5 }}>
-                                精确坐标与参考图记录
+                                {ui('精确坐标与参考图记录')}
                               </summary>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
                                 <div className="v2-studio-xyz">
                                   {(['X', 'Y', 'Z'] as const).map((axis, i) => (
                                     <label key={axis}>
-                                      位置 {axis}
+                                      {ui('位置 {axis}', { axis })}
                                       <input
                                         type="number"
                                         step="0.1"
@@ -1055,7 +1061,7 @@ export function StudioModalV2({
                                   ))}
                                 </div>
                                 <label className="v2-studio-field">
-                                  <span>关联画布参考图（仅记录）</span>
+                                  <span>{ui('关联画布参考图（仅记录）')}</span>
                                   <select
                                     value={
                                       currentPerson.materialRef
@@ -1077,7 +1083,7 @@ export function StudioModalV2({
                                       });
                                     }}
                                   >
-                                    <option value="">不绑定参考图</option>
+                                    <option value="">{ui('不绑定参考图')}</option>
                                     {record?.personMaterials?.map(m => (
                                       <option
                                         key={`${m.assetNodeId}|${m.mediaVersionId}`}
@@ -1124,7 +1130,7 @@ export function StudioModalV2({
               {activeTab === 'camera' && (
                 <>
                   <div className="v2-studio-section">
-                    <div className="v2-studio-section-title">画面比例</div>
+                    <div className="v2-studio-section-title">{ui('画面比例')}</div>
                     <div className="v2-chip-grid">
                       {ratioOptions.map(r => (
                         <button
@@ -1140,7 +1146,7 @@ export function StudioModalV2({
                   </div>
 
                   <div className="v2-studio-section">
-                    <div className="v2-studio-section-title">快速机位</div>
+                    <div className="v2-studio-section-title">{ui('快速机位')}</div>
                     <div className="v2-chip-grid">
                       {cameraPresets.map(p => (
                         <button
@@ -1149,7 +1155,7 @@ export function StudioModalV2({
                           className="v2-chip"
                           onClick={() => applyCameraPreset(p.key)}
                         >
-                          {p.label}
+                          {ui(p.label)}
                         </button>
                       ))}
                     </div>
@@ -1157,7 +1163,7 @@ export function StudioModalV2({
 
                   <div className="v2-studio-section">
                     <div className="v2-studio-section-title">
-                      <span>镜头焦距</span>
+                      <span>{ui('镜头焦距')}</span>
                       <span className="v2-muted">{scene.camera.focalLengthMm ?? 35} mm</span>
                     </div>
                     <input
@@ -1186,7 +1192,7 @@ export function StudioModalV2({
 
                   <div className="v2-studio-section">
                     <label className="v2-studio-toggle">
-                      <span>相机始终锁定朝向主体</span>
+                      <span>{ui('相机始终锁定朝向主体')}</span>
                       <input
                         type="checkbox"
                         checked={scene.camera.aim === 'target'}
@@ -1195,13 +1201,13 @@ export function StudioModalV2({
                     </label>
                     <details>
                       <summary className="v2-muted" style={{ cursor: 'pointer', fontSize: 11.5 }}>
-                        相机精确坐标{scene.camera.aim === 'free' ? '与旋转' : ''}
+                        {scene.camera.aim === 'free' ? ui('相机精确坐标与旋转') : ui('相机精确坐标')}
                       </summary>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
                         <div className="v2-studio-xyz">
                           {(['X', 'Y', 'Z'] as const).map((axis, i) => (
                             <label key={axis}>
-                              位置 {axis}
+                              {ui('位置 {axis}', { axis })}
                               <input
                                 type="number"
                                 step="0.1"
@@ -1224,7 +1230,7 @@ export function StudioModalV2({
                           <div className="v2-studio-xyz">
                             {(['X', 'Y', 'Z'] as const).map((axis, i) => (
                               <label key={axis}>
-                                旋转 {axis}
+                                {ui('旋转 {axis}', { axis })}
                                 <input
                                   type="number"
                                   min={-360}
@@ -1257,10 +1263,10 @@ export function StudioModalV2({
                 <>
                   <div className="v2-studio-section">
                     <div className="v2-studio-section-title">
-                      <span>背景色</span>
+                      <span>{ui('背景色')}</span>
                       <input
                         type="color"
-                        aria-label="自定义背景色"
+                        aria-label={ui('自定义背景色')}
                         style={{ width: 30, height: 24, padding: 1 }}
                         value={scene.backdrop.color}
                         onChange={e => change(s => ({ ...s, backdrop: { ...s.backdrop, color: e.target.value } }))}
@@ -1271,7 +1277,7 @@ export function StudioModalV2({
                         <button
                           type="button"
                           key={sw.color}
-                          title={sw.label}
+                          title={ui(sw.label)}
                           className={'v2-swatch' + (scene.backdrop.color.toLowerCase() === sw.color ? ' is-active' : '')}
                           style={{ background: sw.color }}
                           onClick={() => change(s => ({ ...s, backdrop: { ...s.backdrop, color: sw.color } }))}
@@ -1282,7 +1288,7 @@ export function StudioModalV2({
 
                   <div className="v2-studio-section">
                     <div className="v2-studio-section-title">
-                      <span>主灯光强度</span>
+                      <span>{ui('主灯光强度')}</span>
                       <span className="v2-muted">{Math.round(scene.light.power)}</span>
                     </div>
                     <input
@@ -1305,7 +1311,7 @@ export function StudioModalV2({
                         setMode('translate');
                       }}
                     >
-                      <Move size={13} /> 在场景中拖拽灯光位置
+                      <Move size={13} /> {ui('在场景中拖拽灯光位置')}
                     </button>
                   </div>
 
@@ -1334,12 +1340,12 @@ export function StudioModalV2({
           <div style={{ display: 'flex', gap: 8 }}>
             {busy && (
               <button type="button" style={{ minHeight: 28, fontSize: 12 }} onClick={() => abort.current?.abort()}>
-                取消导出
+                {ui('取消导出')}
               </button>
             )}
             {(uncertain || partial) && (
               <button type="button" className="v2-primary" style={{ minHeight: 28, fontSize: 12 }} onClick={() => void action('retry')}>
-                查询导出回执
+                {ui('查询导出回执')}
               </button>
             )}
           </div>

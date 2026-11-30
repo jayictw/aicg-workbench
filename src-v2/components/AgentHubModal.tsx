@@ -3,7 +3,7 @@ import { X, Sparkles, Check, Power, ShieldCheck } from 'lucide-react';
 import { ui, useUiLocale } from '../../shared/ui-locale.mjs';
 import { describeCanvasChange } from '../../shared/agent-description.mjs';
 import { connectionState } from '../../shared/connection-state.mjs';
-import { api, ROLE_LABELS_ZH, type Any } from '../api';
+import { api, roleLabel, type Any } from '../api';
 
 type AgentHubModalProps = {
   open: boolean;
@@ -62,12 +62,12 @@ export function AgentHubModal({
     setNotice('');
     try {
       const r = await fn();
-      if (!r.ok) throw Error(r.error?.message ?? '操作未完成');
+      if (!r.ok) throw Error(r.error?.message ?? ui('操作未完成'));
       if (okText) setNotice(okText);
       await refresh();
       return r.value;
     } catch (e: any) {
-      setNotice(e.message ?? '操作未完成');
+      setNotice(ui(e.message ?? '操作未完成'));
       return null;
     } finally {
       setBusy(false);
@@ -76,18 +76,18 @@ export function AgentHubModal({
 
   return (
     <div className="v2-overlay" onClick={onClose}>
-      <div className="v2-modal" onClick={e => e.stopPropagation()} role="dialog" aria-label="AI 助手协作中心">
+      <div className="v2-modal" onClick={e => e.stopPropagation()} role="dialog" aria-label={ui('AI 助手协作中心')}>
         <header className="v2-modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Sparkles size={18} style={{ color: 'var(--v2-accent)' }} />
             <div>
-              <h2>AI 助手协作中心</h2>
+              <h2>{ui('AI 助手协作中心')}</h2>
               <p className="v2-muted" style={{ fontSize: 12 }}>
-                助手帮你建分镜、连素材和写提示词；涉及扣费生成或保存项目时由你亲自确认。
+                {ui('助手帮你建分镜、连素材和写提示词；涉及扣费生成或保存项目时由你亲自确认。')}
               </p>
             </div>
           </div>
-          <button type="button" className="v2-ghost" onClick={onClose} aria-label="关闭">
+          <button type="button" className="v2-ghost" onClick={onClose} aria-label={ui('关闭')}>
             <X size={16} />
           </button>
         </header>
@@ -112,15 +112,15 @@ export function AgentHubModal({
               >
                 ●{' '}
                 {view.kind === 'connected'
-                  ? 'AI 助手已连接'
+                  ? ui('AI 助手已连接')
                   : view.kind === 'connecting'
-                    ? '等待助手接入'
+                    ? ui('等待助手接入')
                     : status?.connection?.configured === false
-                      ? '尚未授权助手'
-                      : '当前未开启协作'}
+                      ? ui('尚未授权助手')
+                      : ui('当前未开启协作')}
               </span>
               <span className="v2-muted" style={{ fontSize: 12 }}>
-                当前画布：{graph.name}
+                {ui('当前画布：{name}', { name: graph.name })}
               </span>
             </div>
 
@@ -134,26 +134,26 @@ export function AgentHubModal({
                     onOpenAgentSetup();
                   }}
                 >
-                  去授权我的 AI 助手
+                  {ui('去授权我的 AI 助手')}
                 </button>
               ) : view.active ? (
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void runAction(() => api.agentClose(), '已暂停本次 AI 助手协作')}
+                  onClick={() => void runAction(() => api.agentClose(), ui('已暂停本次 AI 助手协作'))}
                 >
                   <Power size={13} />
-                  <span>暂停协作</span>
+                  <span>{ui('暂停协作')}</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   className="v2-primary"
                   disabled={busy}
-                  onClick={() => void runAction(() => api.agentOpen(), '已开启 AI 助手协作通道')}
+                  onClick={() => void runAction(() => api.agentOpen(), ui('已开启 AI 助手协作通道'))}
                 >
                   <Sparkles size={13} />
-                  <span>开启助手协作</span>
+                  <span>{ui('开启助手协作')}</span>
                 </button>
               )}
               <button
@@ -163,35 +163,42 @@ export function AgentHubModal({
                   onOpenAgentSetup();
                 }}
               >
-                管理助手授权
+                {ui('管理助手授权')}
               </button>
             </div>
           </div>
 
           {hasDraft && (
             <div className="v2-dock-warning" role="alert">
-              你当前有未保存的本地微调草稿，请先应用或重置后再批准助手修改。
+              {ui('你当前有未保存的本地微调草稿，请先应用或重置后再批准助手修改。')}
             </div>
           )}
 
           {/* Pending Library Save / Backup Approval (keeps trusted data-library-confirm attributes!) */}
           {persistence?.pending && (
-            <section className="v2-engine-card is-ready" aria-label="项目保存确认">
+            <section className="v2-engine-card is-ready" aria-label={ui('项目保存确认')}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <ShieldCheck size={16} style={{ color: 'var(--v2-accent)' }} />
-                  AI 助手请求：
-                  {({ save: '保存整个项目库', backup: '创建项目备份', 'restore-copy': '恢复到新副本' } as Any)[
-                    persistence.pending.action
-                  ] ?? persistence.pending.action}
+                  {ui('AI 助手请求：{action}', {
+                    action:
+                      ({
+                        save: ui('保存整个项目库'),
+                        backup: ui('创建项目备份'),
+                        'restore-copy': ui('恢复到新副本')
+                      } as Any)[persistence.pending.action] ?? persistence.pending.action
+                  })}
                 </strong>
-                <span className="v2-badge is-warn">需你确认</span>
+                <span className="v2-badge is-warn">{ui('需你确认')}</span>
               </div>
               <p className="v2-muted" style={{ fontSize: 12.5 }}>
-                涉及 {persistence.pending.projectCount} 个项目（当前版本 r{persistence.pending.savedLibraryRevision}）。
+                {ui('涉及 {count} 个项目（当前版本 r{rev}）。', {
+                  count: persistence.pending.projectCount,
+                  rev: persistence.pending.savedLibraryRevision
+                })}{' '}
                 {persistence.pending.stale
-                  ? ' 该请求已过期，请让助手重新读取。'
-                  : ' 只有你点击「批准」才会真正写入硬盘。'}
+                  ? ui('该请求已过期，请让助手重新读取。')
+                  : ui('只有你点击「批准」才会真正写入硬盘。')}
               </p>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button
@@ -206,11 +213,11 @@ export function AgentHubModal({
                           previewId: persistence.pending.previewId,
                           approved: false
                         }),
-                      '已取消本次保存请求'
+                      ui('已取消本次保存请求')
                     )
                   }
                 >
-                  暂不执行
+                  {ui('暂不执行')}
                 </button>
                 <button
                   type="button"
@@ -225,12 +232,12 @@ export function AgentHubModal({
                           previewId: persistence.pending.previewId,
                           approved: true
                         }),
-                      '已批准本次操作'
+                      ui('已批准本次操作')
                     )
                   }
                 >
                   <Check size={14} />
-                  <span>批准本次操作</span>
+                  <span>{ui('批准本次操作')}</span>
                 </button>
               </div>
             </section>
@@ -241,8 +248,8 @@ export function AgentHubModal({
             pendingProposals.map((p: Any) => (
               <section key={p.proposalId} className="v2-engine-card is-ready">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong>{p.summary || 'AI 助手提议修改画布'}</strong>
-                  <span className="v2-badge is-warn">待确认</span>
+                  <strong>{p.summary || ui('AI 助手提议修改画布')}</strong>
+                  <span className="v2-badge is-warn">{ui('待确认')}</span>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {(p.diff ?? [])
@@ -258,13 +265,13 @@ export function AgentHubModal({
                         }}
                       >
                         <div style={{ padding: 8, borderRadius: 8, background: 'var(--v2-surface-solid)' }}>
-                          <div className="v2-muted" style={{ fontSize: 11, marginBottom: 4 }}>修改前</div>
+                          <div className="v2-muted" style={{ fontSize: 11, marginBottom: 4 }}>{ui('修改前')}</div>
                           <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'inherit' }}>
                             {describeCanvasChange(d.before, graph, p.diff, 'before', ui)}
                           </pre>
                         </div>
                         <div style={{ padding: 8, borderRadius: 8, background: 'var(--v2-surface-solid)' }}>
-                          <div className="v2-muted" style={{ fontSize: 11, marginBottom: 4 }}>修改后</div>
+                          <div className="v2-muted" style={{ fontSize: 11, marginBottom: 4 }}>{ui('修改后')}</div>
                           <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'inherit' }}>
                             {describeCanvasChange(d.after, graph, p.diff, 'after', ui)}
                           </pre>
@@ -279,8 +286,8 @@ export function AgentHubModal({
                       const dst = e && graph.nodes.find((n: Any) => n.id === e.target?.nodeId);
                       return (
                         <div key={'e-' + i} style={{ fontSize: 12 }} className="v2-muted">
-                          {d.after ? '新增连线：' : '移除连线：'}
-                          {src?.humanCode ?? ''} → {dst?.humanCode ?? ''}（{ROLE_LABELS_ZH[e?.role] ?? e?.role}）
+                          {d.after ? ui('新增连线：') : ui('移除连线：')}
+                          {src?.humanCode ?? ''} → {dst?.humanCode ?? ''} ({roleLabel(e?.role ?? '')})
                         </div>
                       );
                     })}
@@ -302,27 +309,27 @@ export function AgentHubModal({
                             expectedRevision: p.expectedRevision,
                             previewDigest: p.previewDigest
                           }),
-                        '已确认并应用到画布，记得手动保存项目'
+                        ui('已确认并应用到画布，记得手动保存项目')
                       );
                       if (res?.state) onState(res.state);
                     }}
                   >
                     <Check size={14} />
-                    <span>同意并应用到画布</span>
+                    <span>{ui('同意并应用到画布')}</span>
                   </button>
                 </div>
               </section>
             ))
           ) : !persistence?.pending ? (
             <div style={{ textAlign: 'center', padding: '18px 10px' }} className="v2-muted">
-              当前没有待你审批的提案。你可以直接告诉 AI 助手想做什么，完成后所有修改都会实时出现在画布上。
+              {ui('当前没有待你审批的提案。你可以直接告诉 AI 助手想做什么，完成后所有修改都会实时出现在画布上。')}
             </div>
           ) : null}
 
           {/* Recent Undoable Operations */}
           {(status?.recentOperations ?? []).length > 0 && (
             <div className="v2-engine-card">
-              <strong style={{ fontSize: 12.5 }}>助手最近执行的画布操作（随时可在画布点撤销）</strong>
+              <strong style={{ fontSize: 12.5 }}>{ui('助手最近执行的画布操作（随时可在画布点撤销）')}</strong>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
                 {(status?.recentOperations ?? []).slice(-6).reverse().map((op: Any) => (
                   <div
@@ -335,7 +342,7 @@ export function AgentHubModal({
                     }}
                   >
                     <span>{op.summary}</span>
-                    <span className="v2-muted">{op.rejected ? '未执行' : '已完成'}</span>
+                    <span className="v2-muted">{op.rejected ? ui('未执行') : ui('已完成')}</span>
                   </div>
                 ))}
               </div>

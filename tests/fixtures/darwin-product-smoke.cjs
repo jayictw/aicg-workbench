@@ -136,15 +136,15 @@ async function rendererEvidence(win, title, label) {
   await run(`(${card}).click()`);
   await wait(`[...document.querySelectorAll('.react-flow__node')].some(e => e.innerText.includes(${JSON.stringify(label)}))`);
   await capture('canvas-task');
-  const settings = `[...document.querySelectorAll('.v2-topbar-right button')].find(e => /设[置定]|Settings/i.test(e.innerText.trim()))`;
+  const settings = `document.querySelector('.v2-topbar-right button[data-v2-action="open-settings"]')`;
   await wait(`Boolean(${settings})`);
   await run(`(${settings}).click()`);
-  await wait("!!document.querySelector('.v2-modal[aria-label=\"设置中心\"] .v2-modal-tabs button')");
-  await run("[...document.querySelectorAll('.v2-modal[aria-label=\"设置中心\"] .v2-modal-tabs button')].find(b => /AI 助手接入|Agent/i.test(b.innerText)).click()");
-  await wait("!!document.querySelector('.v2-modal[aria-label=\"设置中心\"] .v2-modal-body button.v2-primary')");
+  await wait("!!document.querySelector('.v2-modal[data-v2-modal=\"setup\"] button[data-v2-tab=\"agent\"]')");
+  await run("document.querySelector('.v2-modal[data-v2-modal=\"setup\"] button[data-v2-tab=\"agent\"]').click()");
+  await wait("!!document.querySelector('.v2-modal[data-v2-modal=\"setup\"] .v2-modal-body button.v2-primary')");
   await sleep(300);
   await capture('agent-settings');
-  await run("document.querySelector('.v2-modal[aria-label=\"设置中心\"] .v2-modal-head button[aria-label=\"关闭设置\"]').click()");
+  await run("document.querySelector('.v2-modal[data-v2-modal=\"setup\"] button[data-v2-action=\"close-setup\"]').click()");
 }
 
 module.exports = { vaultTest, agentTest, rendererEvidence };

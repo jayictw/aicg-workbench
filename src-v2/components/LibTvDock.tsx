@@ -25,7 +25,7 @@ import {
 import { useTaskFields, discardTaskFields } from '../../src/task-drafts';
 import { BytePlusVideoPanel } from '../../src/BytePlusVideoPanel';
 import { BytePlusImagePanel } from '../../src/BytePlusImagePanel';
-import { api, unwrap, MODE_LABELS, ROLE_LABELS_ZH, type Any } from '../api';
+import { api, unwrap, MODE_LABELS, modeLabel, roleLabel, type Any } from '../api';
 
 const FREE_RATIO_PRESETS = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'];
 const RATIO_FRIENDLY_LABELS: Record<string, string> = {
@@ -39,7 +39,10 @@ const RATIO_FRIENDLY_LABELS: Record<string, string> = {
   '1584:672': '1584:672 (21:9)',
   '672:1584': '672:1584 (9:21)'
 };
-const formatRatioLabel = (v: any) => RATIO_FRIENDLY_LABELS[String(v)] ?? String(v);
+const formatRatioLabel = (v: any) => {
+  const s = String(v);
+  return RATIO_FRIENDLY_LABELS[s] ? ui(RATIO_FRIENDLY_LABELS[s]) : s;
+};
 
 type LibTvDockProps = {
   graph: Any;
@@ -246,7 +249,7 @@ export function LibTvDock({
             baseSelectionKey: key,
             inputDirty: true
           });
-          onNotify('已自动同步画布连线素材');
+          onNotify(ui('已自动同步画布连线素材'));
         } else if (wiredChanged && removedWiredIds.size > 0) {
           form.patch({
             providerBank: bankFromWired(form.state.providerBank),
@@ -326,7 +329,7 @@ export function LibTvDock({
       providerModes: { ...form.state.providerModes, [routeId]: targetMode },
       providerBank: nextBank
     });
-    onNotify('已同步画布连线素材');
+    onNotify(ui('已同步画布连线素材'));
   };
 
   const REF_EDGE_ROLES = new Set(['reference', 'product', 'character', 'scene', 'style', 'studio']);
@@ -417,7 +420,7 @@ export function LibTvDock({
           ]
         }
       : { type: 'edge.connect', ...conn };
-    await onCommand(op, '已连接画布参考图');
+    await onCommand(op, ui('已连接画布参考图'));
   };
 
   const removeImage = async (index: number) => {
@@ -453,7 +456,7 @@ export function LibTvDock({
                 targetNodeId: nodeId
               }))
             };
-      await onCommand(op, '已移除参考图并断开画布连线');
+      await onCommand(op, ui('已移除参考图并断开画布连线'));
       return;
     }
 
@@ -492,16 +495,16 @@ export function LibTvDock({
           text: promptText,
           promptMode: node.payload.promptMode
         },
-        '提示词已更新'
+        ui('提示词已更新')
       );
-      if (!r?.state?.graph) throw Object.assign(Error('提示词未保存'), { code: 'PROMPT_SAVE_FAILED' });
+      if (!r?.state?.graph) throw Object.assign(Error(ui('提示词未保存')), { code: 'PROMPT_SAVE_FAILED' });
       latestGraph = r.state.graph;
     }
 
     const v = buildSelection();
     validateProviderSelection(v);
     const binding = snapshot ? modelChoice(snapshot.config, routeId)?.binding : null;
-    if (!binding) throw Object.assign(Error('请先选择可用模型'), { code: 'CONFIG_REFERENCE_MISSING' });
+    if (!binding) throw Object.assign(Error(ui('请先选择可用模型')), { code: 'CONFIG_REFERENCE_MISSING' });
 
     const currentNode = latestGraph.nodes.find((x: Any) => x.id === nodeId) ?? node;
     const desiredKey = taskSettingsKey({
@@ -518,9 +521,9 @@ export function LibTvDock({
             { type: 'provider.selection.set', nodeId, selection: v }
           ]
         },
-        '任务设置已应用'
+        ui('任务设置已应用')
       );
-      if (!r?.state?.graph) throw Object.assign(Error('任务设置未保存'), { code: 'APPLY_FAILED' });
+      if (!r?.state?.graph) throw Object.assign(Error(ui('任务设置未保存')), { code: 'APPLY_FAILED' });
       latestGraph = r.state.graph;
       form.patch({ inputDirty: false, baseSelectionKey: desiredKey });
     }
@@ -534,7 +537,7 @@ export function LibTvDock({
     setError('');
     try {
       await commitDraftsIfNeeded();
-      onNotify('设置已应用到分镜卡片');
+      onNotify(ui('设置已应用到分镜卡片'));
     } catch (e: any) {
       setError(e.code ?? 'TASK_SETTINGS_INVALID');
     } finally {
@@ -613,13 +616,13 @@ export function LibTvDock({
       if (res?.status === 'COMPLETED') {
         onNotify(
           res.canvasImported
-            ? '生成完成！结果已自动加入画布，记得点右上角「保存」'
+            ? ui('生成完成！结果已自动加入画布，记得点右上角「保存」')
             : res.canvasAlreadyImported
-              ? '该生成结果已在画布中'
-              : '生成已完成并保存，可在「更多 → 已完成结果」导入画布'
+              ? ui('该生成结果已在画布中')
+              : ui('生成已完成并保存，可在「更多 → 已完成结果」导入画布')
         );
       } else if (res?.diagnostic) {
-        onNotify(res.diagnostic);
+        onNotify(ui(res.diagnostic));
       }
     } catch (e: any) {
       setError(e.code ?? 'TASK_SETTINGS_INVALID');
@@ -645,9 +648,9 @@ export function LibTvDock({
       );
       if (res?.imported) {
         window.dispatchEvent(new Event('c5-state-changed'));
-        onNotify('已导入到画布，请手动保存项目');
+        onNotify(ui('已导入到画布，请手动保存项目'));
       } else if (res?.alreadyOnCanvas) {
-        onNotify('该结果已在画布中');
+        onNotify(ui('该结果已在画布中'));
       }
     } catch (e: any) {
       setError(e.code ?? 'UI_ERROR');
@@ -706,7 +709,7 @@ export function LibTvDock({
     <>
       <aside
         className={'v2-dock' + (hasAnyLocalDraft ? ' has-draft' : '')}
-        aria-label="底部创作台"
+        aria-label={ui('底部创作台')}
         onMouseDown={e => e.stopPropagation()}
         onPointerDown={e => e.stopPropagation()}
         onWheel={e => e.stopPropagation()}
@@ -717,11 +720,11 @@ export function LibTvDock({
           <div className="v2-dock-warning" role="alert">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <AlertTriangle size={14} style={{ color: 'var(--v2-warn)' }} />
-              画布已连接参考图，但当前是「纯文字生成」模式，提交时不会发送图片。
+              {ui('画布已连接参考图，但当前是「纯文字生成」模式，提交时不会发送图片。')}
             </span>
             {wired.recommendedMode && modes.includes(wired.recommendedMode) && (
               <button type="button" style={{ minHeight: 26, fontSize: 12 }} onClick={syncFromWired}>
-                切换为「{MODE_LABELS[wired.recommendedMode]}」
+                {ui('切换为「{mode}」', { mode: modeLabel(wired.recommendedMode) })}
               </button>
             )}
           </div>
@@ -735,14 +738,18 @@ export function LibTvDock({
                 <div
                   key={`${r.assetNodeId}:${r.role}:${i}`}
                   className="v2-ref-thumb"
-                  title={`${ROLE_LABELS_ZH[r.role] ?? r.role}${wiredIds.has(r.assetNodeId) ? ' · 来自画布连线' : ''}`}
+                  title={
+                    wiredIds.has(r.assetNodeId)
+                      ? ui('{role} · 来自画布连线', { role: roleLabel(r.role) })
+                      : roleLabel(r.role)
+                  }
                 >
-                  <img src={`canvas://media/${r.mediaVersionId}`} alt={ROLE_LABELS_ZH[r.role] ?? '参考图'} />
-                  <span>{ROLE_LABELS_ZH[r.role] ?? '参考图'}</span>
+                  <img src={`canvas://media/${r.mediaVersionId}`} alt={roleLabel(r.role || 'REFERENCE')} />
+                  <span>{roleLabel(r.role || 'REFERENCE')}</span>
                   <button
                     type="button"
                     className="v2-ref-del"
-                    aria-label="移除参考图"
+                    aria-label={ui('移除参考图')}
                     disabled={locked}
                     onClick={() => void removeImage(i)}
                   >
@@ -766,10 +773,10 @@ export function LibTvDock({
                   setPickerRole(defaultRole);
                   setPopover(p => (p === 'picker' ? 'none' : 'picker'));
                 }}
-                title="选择或更换首帧 / 尾帧 / 参考图"
+                title={ui('选择或更换首帧 / 尾帧 / 参考图')}
               >
                 <Plus size={15} />
-                <span>{selected.length ? '添加' : mode === 'FIRST_FRAME' ? '首帧' : '选图'}</span>
+                <span>{selected.length ? ui('添加') : mode === 'FIRST_FRAME' ? ui('首帧') : ui('选图')}</span>
               </button>
             </div>
           )}
@@ -785,7 +792,7 @@ export function LibTvDock({
                 {wired.wiredAssetIds.length > 0 && (
                   <span className="v2-badge is-ok" style={{ fontSize: 10.5 }}>
                     <Link2 size={10} />
-                    已连 {wired.wiredAssetIds.length} 图
+                    {ui('已连 {count} 图', { count: wired.wiredAssetIds.length })}
                   </span>
                 )}
               </div>
@@ -793,7 +800,7 @@ export function LibTvDock({
                 type="button"
                 className="v2-ghost"
                 style={{ minHeight: 22, padding: '0 4px' }}
-                aria-label="收起底部创作栏"
+                aria-label={ui('收起底部创作栏')}
                 onClick={onClose}
               >
                 <X size={14} />
@@ -805,7 +812,7 @@ export function LibTvDock({
               rows={2}
               maxLength={32000}
               disabled={locked}
-              placeholder={isVideo ? '描述你想生成的画面、动作与镜头语言…' : '描述你想创作的画面内容与风格…'}
+              placeholder={isVideo ? ui('描述你想生成的画面、动作与镜头语言…') : ui('描述你想创作的画面内容与风格…')}
               value={promptText}
               onChange={e => setPromptText(e.target.value)}
             />
@@ -817,7 +824,7 @@ export function LibTvDock({
           <div className="v2-dock-popover">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                <strong>选择项目中的图片</strong>
+                <strong>{ui('选择项目中的图片')}</strong>
                 {mode === 'FIRST_LAST_FRAME' && (
                   <div className="v2-dur-group">
                     {(['FIRST_FRAME', 'LAST_FRAME'] as const).map(r => (
@@ -827,7 +834,7 @@ export function LibTvDock({
                         className={'v2-dur-btn' + (pickerRole === r ? ' is-active' : '')}
                         onClick={() => setPickerRole(r)}
                       >
-                        设为{ROLE_LABELS_ZH[r]}
+                        {ui('设为{role}', { role: roleLabel(r) })}
                       </button>
                     ))}
                   </div>
@@ -836,7 +843,7 @@ export function LibTvDock({
               <div style={{ display: 'flex', gap: 6 }}>
                 {wired.hasWiredImages && (
                   <button type="button" style={{ minHeight: 26, fontSize: 11.5 }} onClick={syncFromWired}>
-                    同步画布连线
+                    {ui('同步画布连线')}
                   </button>
                 )}
                 <button type="button" className="v2-ghost" style={{ minHeight: 26, padding: 2 }} onClick={() => setPopover('none')}>
@@ -856,14 +863,14 @@ export function LibTvDock({
                     <img src={`canvas://media/${m.reference.mediaVersionId}`} alt={m.label} />
                     <span>
                       {m.label}
-                      {wiredIds.has(m.reference.assetNodeId) ? ' · 已连' : ''}
+                      {wiredIds.has(m.reference.assetNodeId) ? ui(' · 已连') : ''}
                     </span>
                   </button>
                 ))}
               </div>
             ) : (
               <p className="v2-muted" style={{ fontSize: 12 }}>
-                当前画布还没有图片素材，可直接把本地图片拖入画布。
+                {ui('当前画布还没有图片素材，可直接把本地图片拖入画布。')}
               </p>
             )}
           </div>
@@ -873,7 +880,7 @@ export function LibTvDock({
         {popover === 'more' && (
           <div className="v2-dock-popover">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong style={{ fontSize: 12 }}>更多参数与已完成结果</strong>
+              <strong style={{ fontSize: 12 }}>{ui('更多参数与已完成结果')}</strong>
               <button type="button" className="v2-ghost" style={{ minHeight: 24, padding: 2 }} onClick={() => setPopover('none')}>
                 <X size={14} />
               </button>
@@ -882,7 +889,7 @@ export function LibTvDock({
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-end' }}>
                 {extraParams.map(([k, rule]: [string, any]) => {
                   const val = parameters[k];
-                  const label =
+                  const labelKey =
                     ({
                       steps: '步数',
                       cfg_scale: '引导强度',
@@ -899,7 +906,8 @@ export function LibTvDock({
                       prompt_extend: '提示词扩展',
                       grounding: '联网参考',
                       moderation: '安全等级'
-                    } as Any)[k] ?? k;
+                    } as Any)[k];
+                  const label = labelKey ? ui(labelKey) : k;
                   if (rule?.enum) {
                     return (
                       <label key={k} style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5 }}>
@@ -977,7 +985,7 @@ export function LibTvDock({
             {completedResults.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span className="v2-muted" style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <History size={12} /> 已完成的历史生成（{completedResults.length}）
+                  <History size={12} /> {ui('已完成的历史生成（{count}）', { count: completedResults.length })}
                 </span>
                 {completedResults.map((t: Any) => {
                   const onCanvas = onCanvasShas.has(t.result.sha256);
@@ -996,10 +1004,10 @@ export function LibTvDock({
                     >
                       <span>
                         {t.snapshot?.modelName ?? t.snapshot?.protocol} ·{' '}
-                        {t.result.mime.startsWith('video/') ? '视频' : '图片'}
+                        {t.result.mime.startsWith('video/') ? ui('视频') : ui('图片')}
                       </span>
                       {onCanvas ? (
-                        <span className="v2-badge is-ok">已在画布</span>
+                        <span className="v2-badge is-ok">{ui('已在画布')}</span>
                       ) : (
                         <button
                           type="button"
@@ -1007,7 +1015,7 @@ export function LibTvDock({
                           disabled={locked}
                           onClick={() => void handleImportResult(t.operationId)}
                         >
-                          导入画布
+                          {ui('导入画布')}
                         </button>
                       )}
                     </div>
@@ -1022,7 +1030,7 @@ export function LibTvDock({
         {popover === 'byteplus' && isBytePlusTyped && (
           <div className="v2-dock-popover" style={{ maxHeight: 340 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong style={{ fontSize: 12.5 }}>即梦 / BytePlus 高级创作设置</strong>
+              <strong style={{ fontSize: 12.5 }}>{ui('即梦 / BytePlus 高级创作设置')}</strong>
               <button type="button" className="v2-ghost" style={{ minHeight: 24, padding: 2 }} onClick={() => setPopover('none')}>
                 <X size={14} />
               </button>
@@ -1062,7 +1070,8 @@ export function LibTvDock({
           <div className="v2-dock-controls">
             {/* Model Select */}
             <select
-              aria-label="选择模型"
+              data-v2-control="model-select"
+              aria-label={ui('选择模型')}
               value={routeId}
               disabled={locked || !snapshot}
               onChange={e => {
@@ -1074,34 +1083,34 @@ export function LibTvDock({
                 setPopover('none');
               }}
             >
-              <option value="">{routes.length ? '选择创作模型…' : '先添加模型…'}</option>
+              <option value="">{routes.length ? ui('选择创作模型…') : ui('先添加模型…')}</option>
               {routes.map((r: Any) => (
                 <option key={r.routingId} value={r.routingId}>
                   {modelChoice(snapshot!.config, r.routingId)?.label}
                 </option>
               ))}
-              <option value="__ADD__">+ 添加或管理模型…</option>
+              <option value="__ADD__">{ui('+ 添加或管理模型…')}</option>
             </select>
 
             {/* Standard Provider Controls */}
             {!isBytePlusTyped && choice && modes.length > 0 && (
               <>
                 <select
-                  aria-label="生成模式"
+                  aria-label={ui('生成模式')}
                   value={mode}
                   disabled={locked}
                   onChange={e => changeMode(e.target.value)}
                 >
                   {modes.map(m => (
                     <option key={m} value={m}>
-                      {MODE_LABELS[m] ?? m}
+                      {modeLabel(m)}
                     </option>
                   ))}
                 </select>
 
                 {ratioKey && ratioRule?.enum && (
                   <select
-                    aria-label="画面比例"
+                    aria-label={ui('画面比例')}
                     value={String(parameters[ratioKey] ?? '')}
                     disabled={locked}
                     onChange={e =>
@@ -1125,7 +1134,7 @@ export function LibTvDock({
                   return (
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <select
-                        aria-label="画面比例"
+                        aria-label={ui('画面比例')}
                         value={isPreset ? cur : '__CUSTOM__'}
                         disabled={locked}
                         onChange={e => {
@@ -1138,14 +1147,14 @@ export function LibTvDock({
                             {formatRatioLabel(r)}
                           </option>
                         ))}
-                        <option value="__CUSTOM__">自定义比例…</option>
+                        <option value="__CUSTOM__">{ui('自定义比例…')}</option>
                       </select>
                       {!isPreset && (
                         <input
-                          aria-label="自定义比例"
+                          aria-label={ui('自定义比例')}
                           style={{ width: 68, minHeight: 32, padding: '4px 7px', fontSize: 12, textAlign: 'center' }}
                           disabled={locked}
-                          placeholder="如 5:4"
+                          placeholder={ui('如 5:4')}
                           value={cur}
                           onChange={e => setParam(ratioKey, e.target.value.trim())}
                         />
@@ -1155,7 +1164,7 @@ export function LibTvDock({
                 })()}
 
                 {durRule && (
-                  <div className="v2-dur-group" aria-label="视频时长">
+                  <div className="v2-dur-group" aria-label={ui('视频时长')}>
                     {!durRule.enum && (
                       <button
                         type="button"
@@ -1202,7 +1211,7 @@ export function LibTvDock({
 
                 {resKey && resRule?.enum && (
                   <select
-                    aria-label="解析度"
+                    aria-label={ui('解析度')}
                     value={String(parameters[resKey] ?? '')}
                     disabled={locked}
                     onChange={e =>
@@ -1222,8 +1231,8 @@ export function LibTvDock({
 
                 {audioKey &&
                   (audioLockedOnly ? (
-                    <span className="v2-badge" title="该模型默认附带原生音频">
-                      原生音频
+                    <span className="v2-badge" title={ui('该模型默认附带原生音频')}>
+                      {ui('原生音频')}
                     </span>
                   ) : (
                     <button
@@ -1232,7 +1241,7 @@ export function LibTvDock({
                       disabled={locked}
                       onClick={() => setParam(audioKey, !parameters[audioKey])}
                     >
-                      声音：{parameters[audioKey] ? '开' : '关'}
+                      {parameters[audioKey] ? ui('声音：开') : ui('声音：关')}
                     </button>
                   ))}
 
@@ -1243,7 +1252,11 @@ export function LibTvDock({
                     onClick={() => setPopover(p => (p === 'more' ? 'none' : 'more'))}
                   >
                     <SlidersHorizontal size={13} />
-                    <span>更多{completedResults.length ? ` (${completedResults.length})` : ''}</span>
+                    <span>
+                      {completedResults.length
+                        ? ui('更多 ({count})', { count: completedResults.length })
+                        : ui('更多')}
+                    </span>
                   </button>
                 )}
               </>
@@ -1256,7 +1269,7 @@ export function LibTvDock({
                 onClick={() => onOpenSettings('engines')}
               >
                 <Settings size={13} />
-                <span>30 秒配置模型</span>
+                <span>{ui('30 秒配置模型')}</span>
               </button>
             )}
           </div>
@@ -1268,6 +1281,7 @@ export function LibTvDock({
                 <button
                   type="button"
                   className="v2-ghost"
+                  data-v2-action="reset-draft"
                   style={{ fontSize: 12 }}
                   disabled={locked}
                   onClick={() => {
@@ -1276,16 +1290,17 @@ export function LibTvDock({
                     onDraft(nodeId, false);
                   }}
                 >
-                  重置
+                  {ui('重置')}
                 </button>
                 <button
                   type="button"
+                  data-v2-action="save-draft"
                   style={{ fontSize: 12 }}
                   disabled={locked}
                   onClick={() => void handleSaveSettingsOnly()}
                 >
                   <Check size={13} />
-                  <span>仅保存</span>
+                  <span>{ui('仅保存')}</span>
                 </button>
               </>
             )}
@@ -1297,7 +1312,7 @@ export function LibTvDock({
                 onClick={() => setPopover(p => (p === 'byteplus' ? 'none' : 'byteplus'))}
               >
                 <SlidersHorizontal size={14} />
-                <span>{popover === 'byteplus' ? '收起即梦面板' : '配置并生成'}</span>
+                <span>{popover === 'byteplus' ? ui('收起即梦面板') : ui('配置并生成')}</span>
               </button>
             ) : (
               <button
@@ -1307,7 +1322,7 @@ export function LibTvDock({
                 onClick={() => void handleStartGenerate()}
               >
                 {busy ? <Loader2 size={14} className="v2-spin" /> : <Play size={14} />}
-                <span>{isVideo ? '生成视频' : '生成图片'}</span>
+                <span>{isVideo ? ui('生成视频') : ui('生成图片')}</span>
               </button>
             )}
           </div>
@@ -1319,7 +1334,7 @@ export function LibTvDock({
         <div className="v2-overlay" onClick={() => setConfirmPreview(null)}>
           <div className="v2-modal is-compact" onClick={e => e.stopPropagation()}>
             <header className="v2-modal-head">
-              <h2>确认本次{isVideo ? '视频' : '图片'}生成</h2>
+              <h2>{isVideo ? ui('确认本次视频生成') : ui('确认本次图片生成')}</h2>
               <button type="button" className="v2-ghost" onClick={() => setConfirmPreview(null)}>
                 <X size={16} />
               </button>
@@ -1339,7 +1354,7 @@ export function LibTvDock({
                 {selected[0] && (
                   <img
                     src={`canvas://media/${selected[0].mediaVersionId}`}
-                    alt="参考图"
+                    alt={ui('参考图')}
                     style={{ width: 64, height: 48, objectFit: 'cover', borderRadius: 8 }}
                   />
                 )}
@@ -1348,12 +1363,12 @@ export function LibTvDock({
                     {confirmPreview.summary?.modelName ?? choice?.model?.displayName}
                   </div>
                   <div className="v2-muted" style={{ fontSize: 12, marginTop: 2 }}>
-                    {MODE_LABELS[confirmPreview.summary?.mode] ?? confirmPreview.summary?.mode}
+                    {modeLabel(confirmPreview.summary?.mode ?? '')}
                     {confirmPreview.summary?.parameters?.aspect_ratio
                       ? ` · ${confirmPreview.summary.parameters.aspect_ratio}`
                       : ''}
                     {confirmPreview.summary?.parameters?.duration
-                      ? ` · ${confirmPreview.summary.parameters.duration} 秒`
+                      ? ui(' · {seconds} 秒', { seconds: confirmPreview.summary.parameters.duration })
                       : ''}
                     {confirmPreview.summary?.parameters?.resolution
                       ? ` · ${confirmPreview.summary.parameters.resolution}`
@@ -1364,17 +1379,21 @@ export function LibTvDock({
 
               <p style={{ fontSize: 12.5, lineHeight: 1.6 }} className="v2-muted">
                 {confirmPreview.summary?.protocol === 'OLLAMA_IMAGE_0150'
-                  ? '本次将向本机 Ollama 发送单次生图请求，不产生云端费用。'
+                  ? ui('本次将向本机 Ollama 发送单次生图请求，不产生云端费用。')
                   : confirmPreview.summary?.protocol === 'SD_WEBUI_LOCAL'
-                    ? '本次将向本机 Stable Diffusion 发送单次生图请求，不产生云端费用。'
-                    : '本次将向所选模型厂商发送 1 次真实生成请求（可能产生费用，以账户实际计费为准）。生成完成后结果会自动加入画布，超时绝不自动重发。'}
+                    ? ui('本次将向本机 Stable Diffusion 发送单次生图请求，不产生云端费用。')
+                    : ui('本次将向所选模型厂商发送 1 次真实生成请求（可能产生费用，以账户实际计费为准）。生成完成后结果会自动加入画布，超时绝不自动重发。')}
               </p>
 
               {uiDetails(React, confirmPreview.summary, '技术详情')}
             </div>
             <footer className="v2-modal-foot">
-              <button type="button" onClick={() => setConfirmPreview(null)}>
-                取消
+              <button
+                type="button"
+                data-v2-action="cancel-confirm"
+                onClick={() => setConfirmPreview(null)}
+              >
+                {ui('取消')}
               </button>
               <button
                 type="button"
@@ -1383,7 +1402,7 @@ export function LibTvDock({
                 onClick={() => void handleConfirmSubmit()}
               >
                 <Check size={14} />
-                <span>确认并生成</span>
+                <span>{ui('确认并生成')}</span>
               </button>
             </footer>
           </div>

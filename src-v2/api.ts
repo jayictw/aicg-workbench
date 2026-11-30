@@ -1,3 +1,5 @@
+import { ui } from '../shared/ui-locale.mjs';
+
 export type Any = Record<string, any>;
 
 declare global {
@@ -11,7 +13,7 @@ export const api: Any = window.canvasAPI;
 export async function unwrap<T = any>(promise: Promise<any>): Promise<T> {
   const res = await promise;
   if (!res?.ok) {
-    const err = Object.assign(new Error(res?.error?.message ?? '操作未完成'), {
+    const err = Object.assign(new Error(res?.error?.message ?? ui('操作未完成')), {
       code: res?.error?.code ?? 'UI_ERROR',
       raw: res?.error
     });
@@ -48,3 +50,6 @@ export const ROLE_LABELS_ZH: Record<string, string> = {
   videoRef: '视频参考',
   audioRef: '声音参考'
 };
+
+export const modeLabel = (mode: string) => ui(MODE_LABELS[mode] ?? mode);
+export const roleLabel = (role: string) => ui(ROLE_LABELS_ZH[role] ?? role);
