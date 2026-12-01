@@ -15,7 +15,7 @@ const electronSha = Object.freeze({
   arm64: '896c3a50b148e89a158dca08a6996a022ddf39b23aac871e107f5b4087f8caa9',
   x64: '7877c282e74a52f8d87949536a25735cf9982de1265b544c9cd258dd14eff4de'
 });
-const bundles = ['desktop','shared','workbench-source','studio-domain','workbench-domain','tools/connect-native-codex.cjs'];
+const bundles = ['desktop','shared','workbench-source','studio-domain','workbench-domain','skills','tools/connect-native-codex.cjs'];
 const manifest = 'PACKAGING-RECEIPT.json';
 
 function fail(message) { throw Error(message); }

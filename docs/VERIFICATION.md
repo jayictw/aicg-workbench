@@ -1,10 +1,7 @@
-# Windows V1.0 候选验证说明
+# Windows V1.2.0 开源预发布验证说明
 
-- 任务框、来源栏、模型设置和语言入口来自已封存的精简 UI。前期验证使用隔离 Electron 与合成工程，覆盖 1440/900 像素、简中和英文、常用参数、预览取消、保存及重开。已通过 58 项定向回归与构建、类型检查。
-- 本包独立检查实际载荷、安装、启动与自有 MCP 桥。早期 LocalCLI 安装的 Codex CLI 写入和撤销记录可作历史参考，当前包的各品牌客户端还须验收。
-- 本地 Stable Diffusion 仅验证了受控 HTTP 和合成 PNG 解码、保存；未运行真实模型。自定义未知协议仅能保存为草稿。未加入 Ollama 或 LM Studio 执行能力。
-- 未执行真供应商生成、真素材上传、干净 Windows 10/11 机器矩阵或人工前台验收。现场整屏卡住未重现。候选包未签名。
-
-## 公开源码重建验证
-
-新增清洁源码目录构建、原生桥编译、独立安装及隐藏 Electron / stdio MCP 验证：工具发现 31 项，状态 ready/applicationConnected。仅 JSON-RPC 合成测试客户端，非品牌 Agent。在线 npm ci 因 registry ECONNREFUSED 失败；成功构建复用锁文件相同的依赖。源码与安装包的详细复现步骤见 BUILDING 文档。
+- **版本能力**：V1.2.0 新增 C7 18 张规范化分表 SQLite 存储引擎（Dirty-Row 增量落盘、流式摘要、512 MiB 单画布与 `complete.jsonl` v2 全库恢复、C6 自动备份无损迁移与 3D 摄影棚 50 步滚动压缩）、512 MiB 本地 MP4 入库、`canvas_dropoff_info` / `canvas_dropoff_stage` 会话级受控交接盒（含 128 KiB 分块与 Seedance 2.5 视频参考离线合规预检）、视频节点一键「提取首帧」PNG、官方 `skills/aicg-blender-previz` 与选配只读 Blender 检测，以及首页 `+ 新建项目` 交互优化。
+- **前端与双语检查**：UI v2（方案 A LibTV 暗色磨砂 + 方案 B Lovart 浅色画室、单行一体化顶栏、底部悬浮创作栏、3D 摄影棚 v2）与 V1.2.0 新增文案完成全量简体中文 / English 双语适配，通过 TypeScript `tsc --noEmit`（0 错误）、Vite 7 生产构建与零中文残留渲染回归（`ui-v2-contracts`）。
+- **自动化回归**：脱敏公开库通过 `c7-repository-migration`、`c7-large-canvas-budget`、`v12-dropoff-video-mcp`、`v12-extract-first-frame`、`v12-blender-detect`、`ui-v2-contracts`、`audit-fixes-20261129`、`bugfix-regression-20261128`、`legacy-consent-redaction`、`task-settings`、`connection-drafts`、`sd-webui-local`、`task-draft-store`、`p3-09-locale`、`p3-09-ui`、`darwin-platform`、`darwin-first-run`、`ollama-image-contract` 全量测试，以及打包契约单测 `test-portable-package.py`。
+- **安全与安装包校验**：已完成全量公开库与打包载荷零敏感信息泄漏扫描（无私有 Endpoint ID、本机用户路径或密钥），并在独立新目录完成 `INSTALL.ps1 -Action Install` 与 `INSTALL.ps1 -Action Verify` 全文件 SHA-256 校验。
+- **未覆盖范围**：真实付费供应商端到端压测、真实本地 Stable Diffusion / Ollama 生图、代码签名、多品牌 MCP 客户端全矩阵及干净多机 Windows 10/11 矩阵仍待独立实测。

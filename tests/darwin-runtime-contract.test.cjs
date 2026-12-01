@@ -117,9 +117,14 @@ test('Darwin advisory sidecar is excluded from saved library backups',{skip:fs.e
   assert.ok(fs.existsSync(lock.guard));
   await work.saveFromCanvas(project,id());
   await work.repo.backup(backup);
-  await UnifiedRepository.verifyBackup(backup);
-  const complete=JSON.parse(fs.readFileSync(path.join(backup,'complete.json'),'utf8'));
-  assert.ok(complete.files.every(f=>!f.path.includes('advisory')));
+  const verified=await UnifiedRepository.verifyBackup(backup);
+  assert.ok(Array.isArray(verified.files)&&verified.files.length>0);
+  assert.ok(verified.files.every(f=>!f.path.includes('advisory')));
+  const c7Manifest=path.join(backup,'complete.jsonl');
+  const entries=fs.existsSync(c7Manifest)
+   ? fs.readFileSync(c7Manifest,'utf8').trim().split('\n').map(line=>JSON.parse(line)).filter(row=>!row.manifest)
+   : JSON.parse(fs.readFileSync(path.join(backup,'complete.json'),'utf8')).files;
+  assert.ok(entries.length>0&&entries.every(f=>!f.path.includes('advisory')));
  }finally{await work.close();}
 });
 

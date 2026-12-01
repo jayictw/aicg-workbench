@@ -76,7 +76,7 @@ function assemblePayload(plan){
  // Both destinations must be new. The application bundle and user data are separate.
  fs.mkdirSync(plan.appDirectory,{mode:plan.dataMarker?0o700:0o755});
  if(plan.dataMarker)fs.mkdirSync(plan.build.deploymentProfile.dataRoot,{mode:0o700});
- const entries=['desktop','shared','studio-domain','workbench-domain','dist'];
+ const entries=['desktop','shared','studio-domain','workbench-domain','skills','dist'];
  if(plan.build.distributionExecution?.mode==='user-native')entries.push(...legacyDistributionFiles);
  else entries.push('workbench-source');
  for(const entry of entries){

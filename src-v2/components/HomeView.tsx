@@ -30,7 +30,27 @@ export function HomeView({
   const [error, setError] = useState('');
   const [engineCount, setEngineCount] = useState<number | null>(null);
   const [agentCount, setAgentCount] = useState<number | null>(null);
+  const [highlightCreate, setHighlightCreate] = useState(false);
   const createLock = useRef(false);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    };
+  }, []);
+
+  function focusCreateInput() {
+    setHighlightCreate(true);
+    nameInputRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    nameInputRef.current?.focus();
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    highlightTimer.current = setTimeout(() => {
+      setHighlightCreate(false);
+      highlightTimer.current = null;
+    }, 1400);
+  }
 
   useEffect(() => {
     let live = true;
@@ -59,6 +79,7 @@ export function HomeView({
     const trimmed = name.trim();
     if (!trimmed) {
       setError('请先填写项目名称');
+      focusCreateInput();
       return;
     }
     createLock.current = true;
@@ -124,8 +145,12 @@ export function HomeView({
               <p>{ui('打开一个项目，让 AI 助手帮你建分镜、连素材、写提示词；你只需轻松点选和确认。')}</p>
             </div>
 
-            <form className="v2-home-create" onSubmit={submitCreate}>
+            <form
+              className={'v2-home-create' + (highlightCreate || error ? ' is-highlighted' : '')}
+              onSubmit={submitCreate}
+            >
               <input
+                ref={nameInputRef}
                 name="projectName"
                 value={name}
                 maxLength={160}
@@ -140,7 +165,7 @@ export function HomeView({
               <button
                 type="submit"
                 className="v2-primary"
-                disabled={busy || creating || !name.trim()}
+                disabled={busy || creating}
               >
                 <Plus size={15} />
                 <span>{creating ? ui('建立中…') : ui('新建项目')}</span>
@@ -231,13 +256,34 @@ export function HomeView({
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  className="v2-project-card v2-project-card-create"
+                  disabled={busy || creating}
+                  onClick={focusCreateInput}
+                >
+                  <span className="v2-project-create-icon" aria-hidden="true">
+                    <Plus size={20} />
+                  </span>
+                  <strong>{ui('新建项目')}</strong>
+                  <small>{ui('输入名称，开启新的空白画布')}</small>
+                </button>
               </div>
             ) : (
               <div className="v2-ready-card" style={{ padding: 28, justifyContent: 'center', textAlign: 'center' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
                   <FolderOpen size={28} className="v2-muted" />
                   <strong>{ui('还没有项目')}</strong>
                   <small>{ui('在右上角输入项目名称，点「新建项目」就能进入空白画布开始创作。')}</small>
+                  <button
+                    type="button"
+                    className="v2-primary"
+                    disabled={busy || creating}
+                    onClick={focusCreateInput}
+                  >
+                    <Plus size={15} />
+                    <span>{ui('新建项目')}</span>
+                  </button>
                 </div>
               </div>
             )}

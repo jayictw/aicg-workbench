@@ -9,6 +9,7 @@ import {
   Layers,
   Maximize2,
   MoreHorizontal,
+  Camera,
   Check,
   X
 } from 'lucide-react';
@@ -16,6 +17,7 @@ import { ui, useUiLocale } from '../../shared/ui-locale.mjs';
 import { isCanvasDragTarget } from '../../shared/canvas-drag.mjs';
 import { runStateLabel } from '../../shared/generation-label.mjs';
 import { textRecord } from '../../shared/core.mjs';
+import { evaluateV2VCompatibility } from '../../shared/v2v-compatibility.mjs';
 import { CardVideo } from '../../src/CardVideo';
 import { CompositionNode } from '../../src/CompositionNode';
 import { VideoProgress } from '../../src/VideoProgress';
@@ -138,6 +140,9 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
     params.resolution
   ].filter(Boolean);
 
+  const v2v = !isGen && m?.type === 'video' ? evaluateV2VCompatibility(m).byteplusSeedance25 : null;
+  const canExtractFirstFrame = m?.type === 'video' && !d.issue && typeof d.extractFirstFrame === 'function';
+
   return (
     <article
       className={
@@ -172,6 +177,17 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
             <button type="button" onClick={() => d.inspect('inputs')}>
               <Layers size={12} />
               <span>{ui('关联')}</span>
+            </button>
+          )}
+          {canExtractFirstFrame && (
+            <button
+              type="button"
+              disabled={d.hasDraft || d.busy}
+              onClick={() => d.extractFirstFrame(n.id)}
+              title={ui('提取视频第 0 帧为独立图片节点')}
+            >
+              <Camera size={12} />
+              <span>{ui('提取首帧')}</span>
             </button>
           )}
           {m && (
@@ -276,6 +292,37 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
         <div className="v2-node-summary" data-canvas-drag-surface>
           <span>{summaryParts.length ? summaryParts.join(' · ') : ui('已选中 · 在下方微调')}</span>
           {d.hasCardDraft && <span className="v2-node-draft-tag">{ui('有改动')}</span>}
+        </div>
+      )}
+
+      {/* Compact 1-Line Video Tech & V2V Readiness Badge */}
+      {!isGen && m?.type === 'video' && v2v && (
+        <div className="v2-node-summary" data-canvas-drag-surface>
+          <span>
+            {[
+              m.width && m.height ? `${m.width}×${m.height}` : null,
+              m.fps ? `${Math.round(m.fps)}fps` : null,
+              m.durationMs ? `${(m.durationMs / 1000).toFixed(1)}s` : null
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+          <span
+            className={v2v.ready ? 'v2-v2v-ready' : 'v2-v2v-warn'}
+            title={
+              v2v.ready
+                ? ui('已通过 Seedance 2.5 视频参考规格校验')
+                : v2v.issues.map((item: Any) => item.fix || item.message).join(' ')
+            }
+          >
+            {v2v.ready
+              ? ui('V2V 就绪')
+              : v2v.issues.some((item: Any) => item.code === 'BP_MEDIA_BYTES')
+                ? ui('超出云端上限')
+                : v2v.issues.some((item: Any) => item.code === 'BP_MEDIA_GEOMETRY')
+                  ? ui('分辨率偏低')
+                  : ui('需调整规格')}
+          </span>
         </div>
       )}
 

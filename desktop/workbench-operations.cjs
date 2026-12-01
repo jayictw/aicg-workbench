@@ -13,6 +13,7 @@ const ACTIONS={
  'workspace.change':{channel:'workspace:change',write:true,workspace:true,input:'Existing workspace command; commandId is assigned from MCP requestId. No direct file write'},
  'media.read':{channel:'agent:media-read',write:false,input:'{mediaVersionId,offset?,length?}; verified original project media bytes in base64 pages of at most 16000 bytes; no arbitrary file path or URL'},
  'media.preview':{channel:'agent:media-preview',write:false,input:'{mediaVersionId}; derived bounded PNG image content, original media unchanged; no network'},
+ 'media.extract_first_frame':{channel:'media:extract-first-frame',write:true,input:'{nodeId}; extract frame 0 PNG from a verified video node into an adjacent image asset node with originLinks provenance'},
  'pose.list':{channel:'studio:pose-list',write:false,input:'{} or {offset,limit}; records omit thumbnail bytes; library/copy/project inferred'},
  'pose.capture':{channel:'agent:pose-capture',write:true,input:'{studioId,personId,expectedSceneRevision,name}; save the exact current person pose to the library independently of scene save/cancel, without altering root/camera/lights'},
  'pose.save':{channel:'studio:pose-add',write:true,input:'{expectedRevision,records} or {expectedRevision,record,expectedRecordRevision}; same pose record format as UI, owner/requestId inferred'},

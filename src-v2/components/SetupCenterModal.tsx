@@ -11,7 +11,9 @@ import {
   Cpu,
   HardDrive,
   SlidersHorizontal,
-  Keyboard
+  Keyboard,
+  RefreshCw,
+  Box
 } from 'lucide-react';
 import { ui, useUiLocale, sanitizeUiDetails } from '../../shared/ui-locale.mjs';
 import { LanguageSwitch } from '../../src/LanguageSwitch.mjs';
@@ -142,6 +144,22 @@ export function SetupCenterModal({
   const [assistantName, setAssistantName] = useState('Antigravity');
   const [mcpConfigJson, setMcpConfigJson] = useState<Any | null>(null);
   const [copied, setCopied] = useState(false);
+  const [blenderInfo, setBlenderInfo] = useState<Any | null>(null);
+  const [blenderChecking, setBlenderChecking] = useState(false);
+  const [previzCopied, setPrevizCopied] = useState(false);
+
+  const checkBlender = async () => {
+    if (!api.blenderStatus) return;
+    setBlenderChecking(true);
+    try {
+      const info = await unwrap(api.blenderStatus());
+      setBlenderInfo(info);
+    } catch {
+      setBlenderInfo(null);
+    } finally {
+      setBlenderChecking(false);
+    }
+  };
 
   useEffect(() => {
     setTab(initialTab);
@@ -166,6 +184,11 @@ export function SetupCenterModal({
     setMcpConfigJson(null);
     void loadData();
   }, [open]);
+
+  useEffect(() => {
+    if (!open || tab !== 'agent') return;
+    void checkBlender();
+  }, [open, tab]);
 
   if (!open) return null;
 
@@ -715,6 +738,61 @@ export function SetupCenterModal({
                     {ui('还没有授权任何 AI 助手，点上方「一键生成授权」即可开始。')}
                   </p>
                 )}
+              </div>
+
+              {/* Optional 3D Motion Previz Extension (Blender) */}
+              <div className="v2-engine-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Box size={15} style={{ color: 'var(--v2-accent)' }} />
+                    <span>{ui('3D 动态预演扩展（Blender，选配）')}</span>
+                  </strong>
+                  <span className={'v2-badge ' + (blenderInfo?.installed ? 'is-ok' : '')}>
+                    {blenderChecking
+                      ? ui('检测中…')
+                      : blenderInfo?.installed
+                        ? ui('已检测到 Blender {version}', { version: blenderInfo.version })
+                        : ui('未检测到本机 Blender（选配）')}
+                  </span>
+                </div>
+                <p className="v2-muted" style={{ fontSize: 12.5 }}>
+                  {ui('可选安装免费开源 Blender，让你的 AI 助手在本地渲染白模运镜 MP4 并通过受控交接盒直接导入画布；未安装不影响工作台任何核心功能。')}
+                </p>
+                {!blenderChecking && blenderInfo && !blenderInfo.installed && (
+                  <p className="v2-muted" style={{ fontSize: 12 }}>
+                    {ui('安装方式：终端运行 {cmd}，或前往 blender.org 下载。', {
+                      cmd: blenderInfo.installCommand
+                    })}
+                  </p>
+                )}
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    style={{ fontSize: 12 }}
+                    disabled={blenderChecking}
+                    onClick={() => void checkBlender()}
+                  >
+                    <RefreshCw size={12} />
+                    <span>{ui('重新检测')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="v2-primary"
+                    style={{ fontSize: 12 }}
+                    onClick={() => {
+                      const prompt = ui(
+                        '请先调用 AICG MCP 的 canvas_dropoff_info 获取本会话交接盒目录，按 skills/aicg-blender-previz/SKILL.md 规范使用本机 Blender 渲染 5 秒 24fps clay 720p（1280x720）白模运镜 MP4 及第 0 帧 PNG，调用 canvas_dropoff_stage 通过 Seedance 2.5 合规预检后，用 canvas_context_execute (import_uploads) 导入当前画布。'
+                      );
+                      void navigator.clipboard?.writeText(prompt);
+                      setPrevizCopied(true);
+                      onNotify(ui('已复制预演指令'));
+                      setTimeout(() => setPrevizCopied(false), 2000);
+                    }}
+                  >
+                    {previzCopied ? <Check size={12} /> : <Copy size={12} />}
+                    <span>{previzCopied ? ui('已复制预演指令') : ui('一键复制预演指令')}</span>
+                  </button>
+                </div>
               </div>
             </>
           )}

@@ -7,6 +7,6 @@
     "tools/connect-native-codex.cjs": "3a0227588deda81e76eba556c7c8ebd79891a52c2d6de89e235c858694532e1b",
     "desktop/mcp/external-adapter.cjs": "b5dd875e5d87a3ca8dfd67837d0cfc51d06a5b9ba905d782f64d0b09fde7a0eb",
     "tools/mcp-connections.cjs": "6d61716e32b2b04b5fcb35316c126f241fcb59b3a57b537610bbcdcfb32bec7f",
-    "desktop/c6-main.cjs": "95f10708accefbb32500c237626e3418cecc664b06e5044714f16a0c04480daa"
+    "desktop/c6-main.cjs": "2e61988fd1f6d1a3387acb603d51f550fbd0c8dc20440621fbc936c7201a95cc"
   }
 }

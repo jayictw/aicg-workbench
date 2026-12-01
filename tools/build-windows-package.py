@@ -128,7 +128,7 @@ def build(output, electron_dir, execution_mode="offline-test", compression_level
     package=json.loads((BASE/"package.json").read_text("utf-8-sig"))
     inputs={}
     omitted_resources=set()
-    for pattern in package["files"]+["package.json","package-lock.json","LICENSE","THIRD-PARTY-NOTICES.md","docs/**"]:
+    for pattern in package["files"]+["package.json","package-lock.json","LICENSE","THIRD-PARTY-NOTICES.md","docs/**","skills/**"]:
         if pattern in {".env.example"}:
             continue
         root=BASE/pattern.removesuffix("/**")

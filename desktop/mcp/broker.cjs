@@ -117,7 +117,7 @@ class Broker{
   u.tail=u.begin.then(()=>undefined,()=>undefined);return u.begin;
  }
  async uploadChunk(a){
-  const context=this.uploadContext(a),u=this.upload(a.uploadId),bytes=Buffer.from(a.base64,'base64'),digest=hash(bytes);if(bytes.toString('base64')!==a.base64||bytes.length<1||bytes.length>6144||!Number.isSafeInteger(a.index)||a.index<0)fail('MCP_UPLOAD_CHUNK');
+  const context=this.uploadContext(a),u=this.upload(a.uploadId),bytes=Buffer.from(a.base64,'base64'),digest=hash(bytes);if(bytes.toString('base64')!==a.base64||bytes.length<1||bytes.length>131072||!Number.isSafeInteger(a.index)||a.index<0)fail('MCP_UPLOAD_CHUNK');
   return this.uploadSerial(u,context,async()=>{
    if(['receiving','ready','consumed'].includes(u.status)&&a.index<u.chunks.length){if(u.chunks[a.index]!==digest)fail('MCP_IDEMPOTENCY_CONFLICT');return {uploadId:u.id,nextIndex:u.chunks.length,received:u.received};}
    if(u.status!=='receiving'||a.index!==u.chunks.length||u.received+bytes.length>u.size)fail('MCP_UPLOAD_ORDER');

@@ -1,5 +1,5 @@
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
-const {Repository}=require('./repository.cjs'),{inspect,hash,error}=require('./media.cjs');
+const {Repository}=require('./repository.cjs'),{inspect,hash,error,FORMATS}=require('./media.cjs');
 const uid=p=>p+'-'+crypto.randomUUID();
 class CanvasService{
  constructor(root){this.repo=new Repository(root);this.graph=null;this.commit=null;this.dirty=false;this.receipts=new Map();this.saveReceipts=new Map();this.stages=new Map();this.issues=[];this.readOnly=false;this.loadError=null;}
@@ -16,7 +16,7 @@ class CanvasService{
   // Reserve before the first await. Ready previews and preparation in flight
   // share a bounded queue, while each caller retains its own task/scope guards.
   this.preparing=(this.preparing??0)+1;
-  try{const st=await fs.stat(file);if(st.size>128*1024*1024)throw error('IMPORT_SIZE','文件超过最大 128 MiB 限制');await fs.copyFile(file,temp);const meta=await inspect(temp),name=path.basename(file);this.stages.set(token,{temp,meta,name});return {token,name,metadata:meta,previewUrl:meta.type==='text'?null:'canvas://preview/'+token};}
+  try{const st=await fs.stat(file),maxMiB=FORMATS[ext]?.[2]??512;if(st.size>maxMiB*1024*1024)throw error('IMPORT_SIZE',`文件超过最大 ${maxMiB} MiB 限制`);await fs.copyFile(file,temp);const meta=await inspect(temp),name=path.basename(file);this.stages.set(token,{temp,meta,name});return {token,name,metadata:meta,previewUrl:meta.type==='text'?null:'canvas://preview/'+token};}
   catch(e){await fs.unlink(temp).catch(()=>{});throw e;}finally{this.preparing--;}
  }
  async cancel(token){this.core.id(token);const s=this.stages.get(token);if(s){this.stages.delete(token);await fs.unlink(s.temp).catch(()=>{});}return {cancelled:true};}

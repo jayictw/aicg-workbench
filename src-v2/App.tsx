@@ -473,6 +473,7 @@ export function App() {
                 openQuickMenu: (e: any) => handlers.current.quickMenu(n.id, e),
                 inspect: (tab: string) => handlers.current.inspect(n.id, tab),
                 editText: (id: string) => handlers.current.editText(id),
+                extractFirstFrame: (id: string) => handlers.current.extractFirstFrame(id),
                 view: (...args: any[]) => handlers.current.view(...args),
                 changePrompt: (text: string) => handlers.current.changePrompt(text),
                 cancelPrompt: () => handlers.current.cancelPrompt(),
@@ -957,6 +958,30 @@ export function App() {
   };
   handlers.current.editText = (id: string) =>
     openEditor(current.current!.graph.nodes.find((n: Any) => n.id === id));
+  handlers.current.extractFirstFrame = async (nodeId: string) => {
+    const st = current.current;
+    if (!st?.graph) return;
+    if (studioDraft.current || c5Draft.current || draft.current || cardDrafts.current.size) {
+      notify(ui('请先应用或取消未提交草稿'), true);
+      return;
+    }
+    await task(async () => {
+      const r = await unwrap(
+        api.extractFirstFrame({
+          projectId: st.graph.projectId,
+          graphId: st.graph.graphId,
+          nodeId,
+          expectedRevision: st.graph.revision,
+          requestId: uid('frame0')
+        })
+      );
+      if (r?.nodeId) {
+        selectionRef.current = [r.nodeId];
+        setSelection([r.nodeId]);
+      }
+      return r;
+    }, ui('已提取第 0 帧为图片节点'));
+  };
   handlers.current.view = viewMedia;
 
   useEffect(() => {
