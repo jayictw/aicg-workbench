@@ -50,6 +50,10 @@ This repository ships with a ready-to-use Skill and headless render template:
 
 Click **"Copy Previz Prompt"** inside AICG Workbench and paste it into your MCP-connected AI Assistant along with your shot description (e.g., *"Render a 5-second 24fps street colonnade dolly shot in clay 720p and import it into the canvas"*).
 
+> **Low-VRAM / Older GPU Engine Recommendations**:
+> - For `clay` / `semantic`, prefer `--engine workbench` (fast studio clay shading or flat semantic color blocks with minimal VRAM usage).
+> - On older or low-VRAM GPUs running `freestyle-edges` / `z-depth`, use `--engine cycles` (pure CPU 16 samples, zero VRAM dependency, avoiding EEVEE Next VRAM bottlenecks).
+
 ---
 
 ## Step 3: Complete the Hybrid Reference Loop on Canvas

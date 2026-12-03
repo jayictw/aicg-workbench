@@ -124,7 +124,6 @@ def make_matte_material(name, rgba, roughness=0.82):
 
 def pick_engine(requested, appearance):
     scene = bpy.context.scene
-    available = {item.identifier for item in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items}
 
     if appearance in ("freestyle-edges", "z-depth") and requested == "auto":
         candidates = ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE", "CYCLES", "BLENDER_WORKBENCH")
@@ -139,16 +138,30 @@ def pick_engine(requested, appearance):
         candidates = ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE", "CYCLES", "BLENDER_WORKBENCH")
 
     for eng in candidates:
-        if eng in available:
+        try:
             scene.render.engine = eng
-            if eng == "CYCLES":
-                scene.cycles.device = "CPU"
-                scene.cycles.samples = 16
-                scene.cycles.use_denoising = False
-            elif eng in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
-                if hasattr(scene.eevee, "taa_render_samples"):
-                    scene.eevee.taa_render_samples = 16
-            return eng
+        except (TypeError, ValueError):
+            continue
+        if eng == "CYCLES":
+            scene.cycles.device = "CPU"
+            scene.cycles.samples = 16
+            scene.cycles.use_denoising = False
+        elif eng in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
+            if hasattr(scene.eevee, "taa_render_samples"):
+                scene.eevee.taa_render_samples = 16
+        elif eng == "BLENDER_WORKBENCH":
+            shading = scene.display.shading
+            shading.color_type = "MATERIAL"
+            if appearance == "semantic":
+                shading.light = "FLAT"
+                shading.show_shadows = False
+                shading.show_cavity = False
+            else:
+                shading.light = "STUDIO"
+                shading.show_shadows = True
+                shading.show_cavity = True
+                shading.cavity_type = "BOTH"
+        return scene.render.engine
     return scene.render.engine
 
 
@@ -180,6 +193,8 @@ def configure_appearance(scene, appearance):
         ls.select_silhouette = True
         ls.select_crease = True
         ls.select_border = True
+        if ls.linestyle is None:
+            ls.linestyle = bpy.data.linestyles.new("PrevizLineStyle")
         ls.linestyle.color = (0.12, 0.12, 0.14)
 
     if appearance == "z-depth":

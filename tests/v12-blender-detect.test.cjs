@@ -131,4 +131,181 @@ test('V1.2-C9 official Blender Previz Skill, Python template, and bilingual docs
   assert.match(c6Main, /setup:blender-status/);
   const extTools = fs.readFileSync(path.join(ROOT, 'desktop', 'external-tools.cjs'), 'utf8');
   assert.doesNotMatch(extTools, /blender/i);
+
+  // Low-VRAM engine guidance documented across Skill and bilingual guides
+  assert.match(skillText, /--engine workbench/);
+  assert.match(skillText, /--engine cycles/);
+  const guideZhText = fs.readFileSync(guideZh, 'utf8');
+  assert.match(guideZhText, /--engine workbench/);
+  assert.match(guideZhText, /--engine cycles/);
+  const guideEnText = fs.readFileSync(guideEn, 'utf8');
+  assert.match(guideEnText, /--engine workbench/);
+  assert.match(guideEnText, /--engine cycles/);
+  // Regression guard: pick_engine must not gate candidates on static RNA enum_items
+  assert.doesNotMatch(pyText, /bl_rna\.properties\["engine"\]\.enum_items/);
+});
+
+test('V1.2-C9 previz_render.py pick_engine and freestyle-edges handle Blender 4.5 headless quirks', t => {
+  const { spawnSync } = require('node:child_process');
+  const pythonCmd = ['python3', 'python'].find(cmd => {
+    const r = spawnSync(cmd, ['--version'], { encoding: 'utf8', windowsHide: true });
+    return !r.error && r.status === 0;
+  });
+  if (!pythonCmd) {
+    t.skip('No system python3/python available in test environment');
+    return;
+  }
+
+  const templatePath = path.join(ROOT, 'skills', 'aicg-blender-previz', 'templates', 'previz_render.py');
+  const harness = `
+import importlib.util, sys, types
+
+class FakeRenderSettings:
+    # Simulate Blender 4.5.16 LTS headless: static enum_items only exposes BLENDER_EEVEE_NEXT
+    # while direct assignment accepts BLENDER_EEVEE_NEXT, BLENDER_WORKBENCH, and CYCLES.
+    bl_rna = types.SimpleNamespace(
+        properties={"engine": types.SimpleNamespace(enum_items=[types.SimpleNamespace(identifier="BLENDER_EEVEE_NEXT")])}
+    )
+    def __init__(self, allowed):
+        self._allowed = set(allowed)
+        self._engine = "BLENDER_EEVEE_NEXT"
+        self.use_freestyle = False
+        self.line_thickness = 1.0
+    @property
+    def engine(self):
+        return self._engine
+    @engine.setter
+    def engine(self, val):
+        if val not in self._allowed:
+            raise TypeError(f'enum "{val}" not found in {tuple(sorted(self._allowed))}')
+        self._engine = val
+
+class FakeLineSet:
+    def __init__(self, name):
+        self.name = name
+        self.linestyle = None
+        self.select_silhouette = False
+        self.select_crease = False
+        self.select_border = False
+
+class FakeLineSets(list):
+    def new(self, name):
+        ls = FakeLineSet(name)
+        self.append(ls)
+        return ls
+
+class FakeLineStyle:
+    def __init__(self, name):
+        self.name = name
+        self.color = (0.0, 0.0, 0.0)
+
+class FakeLineStyles(list):
+    def new(self, name):
+        st = FakeLineStyle(name)
+        self.append(st)
+        return st
+
+class FakeWorld:
+    def __init__(self, name):
+        self.name = name
+        self.use_nodes = False
+        bg = types.SimpleNamespace(inputs={
+            "Color": types.SimpleNamespace(default_value=None),
+            "Strength": types.SimpleNamespace(default_value=None),
+        })
+        self.node_tree = types.SimpleNamespace(nodes={"Background": bg})
+
+def make_scene(allowed_engines, prefill_lineset=True):
+    linesets = FakeLineSets()
+    if prefill_lineset:
+        # Exact Blender 4.5 read_factory_settings(use_empty=True) state: LineSet exists with linestyle=None
+        linesets.append(FakeLineSet("LineSet"))
+    vl = types.SimpleNamespace(freestyle_settings=types.SimpleNamespace(linesets=linesets), use_pass_z=False)
+    shading = types.SimpleNamespace(color_type="SOLID", light="STUDIO", show_shadows=False, show_cavity=False, cavity_type="WORLD")
+    return types.SimpleNamespace(
+        render=FakeRenderSettings(allowed_engines),
+        cycles=types.SimpleNamespace(device="GPU", samples=128, use_denoising=True),
+        eevee=types.SimpleNamespace(taa_render_samples=64),
+        display=types.SimpleNamespace(shading=shading),
+        view_layers=[vl],
+        world=None,
+        use_nodes=False,
+    )
+
+fake_bpy = types.ModuleType("bpy")
+fake_bpy.types = types.SimpleNamespace(RenderSettings=FakeRenderSettings)
+fake_bpy.data = types.SimpleNamespace(
+    worlds=types.SimpleNamespace(new=lambda name: FakeWorld(name)),
+    linestyles=FakeLineStyles(),
+)
+fake_bpy.context = types.SimpleNamespace(scene=make_scene({"BLENDER_EEVEE_NEXT", "BLENDER_WORKBENCH", "CYCLES"}))
+sys.modules["bpy"] = fake_bpy
+
+spec = importlib.util.spec_from_file_location("previz_render", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+# 1. Bug 1: workbench + clay
+s = make_scene({"BLENDER_EEVEE_NEXT", "BLENDER_WORKBENCH", "CYCLES"})
+fake_bpy.context.scene = s
+chosen = mod.pick_engine("workbench", "clay")
+assert chosen == "BLENDER_WORKBENCH", f"expected BLENDER_WORKBENCH, got {chosen}"
+assert s.render.engine == "BLENDER_WORKBENCH"
+assert s.display.shading.color_type == "MATERIAL"
+assert s.display.shading.light == "STUDIO"
+assert s.display.shading.show_shadows is True
+assert s.display.shading.show_cavity is True
+assert s.display.shading.cavity_type == "BOTH"
+
+# 2. Bug 1: workbench + semantic
+s = make_scene({"BLENDER_EEVEE_NEXT", "BLENDER_WORKBENCH", "CYCLES"})
+fake_bpy.context.scene = s
+chosen = mod.pick_engine("workbench", "semantic")
+assert chosen == "BLENDER_WORKBENCH", f"expected BLENDER_WORKBENCH, got {chosen}"
+assert s.display.shading.color_type == "MATERIAL"
+assert s.display.shading.light == "FLAT"
+assert s.display.shading.show_shadows is False
+assert s.display.shading.show_cavity is False
+
+# 3. Bug 1: cycles + freestyle-edges / z-depth
+for app in ("freestyle-edges", "z-depth"):
+    s = make_scene({"BLENDER_EEVEE_NEXT", "BLENDER_WORKBENCH", "CYCLES"})
+    fake_bpy.context.scene = s
+    chosen = mod.pick_engine("cycles", app)
+    assert chosen == "CYCLES", f"expected CYCLES for {app}, got {chosen}"
+    assert s.cycles.device == "CPU"
+    assert s.cycles.samples == 16
+    assert s.cycles.use_denoising is False
+
+# 4. Bug 1: fallback when BLENDER_EEVEE_NEXT unavailable (Blender 3.6 / 4.1)
+s = make_scene({"BLENDER_EEVEE", "BLENDER_WORKBENCH", "CYCLES"})
+fake_bpy.context.scene = s
+chosen = mod.pick_engine("eevee", "clay")
+assert chosen == "BLENDER_EEVEE", f"expected BLENDER_EEVEE fallback, got {chosen}"
+assert s.eevee.taa_render_samples == 16
+
+# 5. Bug 2: freestyle-edges when linesets[0].linestyle is None (prefilled & newly created)
+for prefill in (True, False):
+    fake_bpy.data.linestyles = FakeLineStyles()
+    s = make_scene({"BLENDER_EEVEE_NEXT", "BLENDER_WORKBENCH", "CYCLES"}, prefill_lineset=prefill)
+    fake_bpy.context.scene = s
+    mod.configure_appearance(s, "freestyle-edges")
+    ls = s.view_layers[0].freestyle_settings.linesets[0]
+    assert ls.linestyle is not None, f"linestyle must be initialized (prefill={prefill})"
+    assert ls.linestyle.name == "PrevizLineStyle"
+    assert ls.linestyle.color == (0.12, 0.12, 0.14)
+    assert ls.select_silhouette is True
+    assert ls.select_crease is True
+    assert ls.select_border is True
+
+print("PYTHON_PREVIZ_HARNESS_OK")
+`;
+
+  const res = spawnSync(pythonCmd, ['-B', '-c', harness, templatePath], {
+    encoding: 'utf8',
+    windowsHide: true,
+    env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+  });
+  assert.equal(res.status, 0, `Python harness failed:\nSTDOUT:\n${res.stdout}\nSTDERR:\n${res.stderr}`);
+  assert.match(res.stdout, /PYTHON_PREVIZ_HARNESS_OK/);
 });

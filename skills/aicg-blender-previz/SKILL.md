@@ -58,6 +58,11 @@ Available `--appearance` presets (configurable; default `clay`):
 - `freestyle-edges`: Clay shading + subtle architectural/silhouette crease lines.
 - `z-depth`: Normalized linear depth-map pass (camera-to-subject depth gradient).
 
+Available `--engine` presets & low-VRAM recommendations (default `auto`):
+- **Low-VRAM / fast blocking (`clay` / `semantic`)**: Prefer `--engine workbench` (`BLENDER_WORKBENCH` with `STUDIO` + shadow/cavity shading for `clay`, or `FLAT` material colors for `semantic`) for near-instant headless renders with minimal VRAM.
+- **Older / low-VRAM GPUs (`freestyle-edges` / `z-depth`)**: Use `--engine cycles` (pure CPU, 16 samples, zero VRAM dependency) to avoid EEVEE Next GPU memory bottlenecks or long fallback stalls.
+- `auto` / `eevee`: Selects `BLENDER_EEVEE_NEXT` / `BLENDER_EEVEE` when suitable, with automatic fallback across available engines.
+
 Available `--resolution` presets (all guaranteed even and `>= 407,696 px`):
 - `720p` (default, `1280x720`, 16:9)
 - `480p` (`854x480`, 16:9 — passes Seedance 2.5 `407,696 px` floor)
