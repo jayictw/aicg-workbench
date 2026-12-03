@@ -123,6 +123,15 @@ function builtin(kind) {
     }
     return group;
 }
+export function createPropGeometry(shape) {
+    if (shape === 'box')
+        return new T.BoxGeometry(1, 1, 1);
+    if (shape === 'cylinder')
+        return new T.CylinderGeometry(0.5, 0.5, 1, 32);
+    if (shape === 'sphere')
+        return new T.SphereGeometry(0.5, 24, 18);
+    throw new Error(`Unsupported prop shape: ${String(shape)}`);
+}
 export class StageEngine {
     left;
     right;
@@ -155,11 +164,17 @@ export class StageEngine {
     editingLocked = false;
     lastRenderMs = 0;
     lastUpdateMs = 0;
+    stageV3Root = new T.Group();
     peopleRoot = new T.Group();
+    propsRoot = new T.Group();
     peopleRigs = new Map();
+    propMeshes = new Map();
     personId = null;
+    propId = null;
     personMove;
     personSelect;
+    propMove;
+    propSelect;
     spatialReport;
     lastSpatialReport = '';
     subjectRoot = new T.Group();
@@ -179,8 +194,10 @@ export class StageEngine {
     configurationEpoch = 0;
     modelPending = false;
     get loadedContentId() { return this.modelContentId; }
-    identityMatches(s) { if (s.version === 3)
-        return !!s.people && s.people.persons.length === this.peopleRigs.size && s.people.persons.every(p => this.peopleRigs.has(p.id) && p.source.kind === builtinPersonSource.kind && p.source.id === builtinPersonSource.id && p.source.version === builtinPersonSource.version && p.source.sha256 === builtinPersonSource.sha256); return s.subject.kind === 'builtin' ? this.modelContentId === null && this.modelBuiltin === s.subject.id : s.version === 2 && !!s.subject.contentId && this.modelContentId === s.subject.contentId && this.modelBuiltin === null; }
+    identityMatches(s) { if (s.version === 3) {
+        const props = s.props ?? [];
+        return !!s.people && s.people.persons.length === this.peopleRigs.size && s.people.persons.every(p => this.peopleRigs.has(p.id) && p.source.kind === builtinPersonSource.kind && p.source.id === builtinPersonSource.id && p.source.version === builtinPersonSource.version && p.source.sha256 === builtinPersonSource.sha256) && props.length === this.propMeshes.size && props.every(p => this.propMeshes.get(p.id)?.shape === p.shape);
+    } return s.subject.kind === 'builtin' ? this.modelContentId === null && this.modelBuiltin === s.subject.id : s.version === 2 && !!s.subject.contentId && this.modelContentId === s.subject.contentId && this.modelBuiltin === null; }
     invalidateIdentity() { this.modelContentId = null; this.modelBuiltin = null; this.modelEpoch++; this.host.dataset.loadedContentId = ''; this.host.dataset.loadedBuiltin = ''; }
     assertModel(s, configuration = true) { if (this.disposed || this.lost || this.modelPending || !this.subject || !this.identityMatches(s) || configuration && referenceSignature(s) !== referenceSignature(this.config))
         throw Error('MODEL_NOT_READY: 目标内容尚未载入，保留原画面；请明确恢复对应场景。'); }
@@ -230,7 +247,8 @@ export class StageEngine {
             this.editor.layers.enable(1);
             this.camera.rotation.order = 'YXZ';
             this.light.rotation.order = 'YXZ';
-            this.scene.add(this.camera, this.light, this.light.target, this.ambient, this.subjectRoot, this.peopleRoot);
+            this.stageV3Root.add(this.peopleRoot, this.propsRoot);
+            this.scene.add(this.camera, this.light, this.light.target, this.ambient, this.subjectRoot, this.stageV3Root);
             this.light.castShadow = true;
             this.light.shadow.mapSize.set(1024, 1024);
             this.light.shadow.bias = -.0002;
@@ -275,11 +293,11 @@ export class StageEngine {
             this.transform.setSize(.85);
             this.transform.addEventListener('dragging-changed', this.dragHandler);
             this.transform.addEventListener('change', this.invalidate);
-            this.transform.addEventListener('objectChange', this.objectChanged);
-            this.renderers[0].domElement.addEventListener('pointerdown', this.pickJoint, true);
+            this.transform.addEventListener('objectChange', this.onObjectChanged);
+            this.renderers[0].domElement.addEventListener('pointerdown', this.onPickJoint, true);
             this.renderers[0].domElement.addEventListener('pointercancel', this.cancelGesture);
-            this.renderers[0].domElement.addEventListener('lostpointercapture', this.finishGesture);
-            window.addEventListener('blur', this.finishGesture);
+            this.renderers[0].domElement.addEventListener('lostpointercapture', this.onFinishGesture);
+            window.addEventListener('blur', this.onFinishGesture);
             window.addEventListener('keydown', this.gestureKey, true);
             this.observer = new ResizeObserver(this.invalidate);
             this.observer.observe(left);
@@ -293,13 +311,25 @@ export class StageEngine {
             throw new Error(`WebGL 2 初始化失败：${error instanceof Error ? error.message : '此浏览器或设备不支持'}。请检查浏览器图形加速，其他创作功能不受影响。`);
         }
     }
-    objectChanged = () => {
+    onObjectChanged = () => this.objectChanged();
+    objectChanged() {
         if (this.editingLocked) {
             if (this.config)
                 this.update(this.config, this.selected, this.mode);
             return;
         }
         this.configurationEpoch++;
+        if (this.config?.version === 3 && this.selected === 'prop') {
+            const item = this.propId ? this.propMeshes.get(this.propId) : undefined;
+            if (item) {
+                const clampScale = (v) => Number.isFinite(v) ? Math.min(20, Math.max(0.01, v)) : 0.25;
+                const clampedScale = [clampScale(item.root.scale.x), clampScale(item.root.scale.y), clampScale(item.root.scale.z)];
+                item.root.scale.fromArray(clampedScale);
+                this.propMove?.(this.propId, tuple(item.root.position), [degrees(item.root.rotation.x), degrees(item.root.rotation.y), degrees(item.root.rotation.z)], clampedScale);
+            }
+            this.invalidate();
+            return;
+        }
         if (this.config?.version === 3 && this.selected === 'subject' && !this.poseEditing) {
             const person = this.personId && this.peopleRigs.get(this.personId);
             if (person)
@@ -318,50 +348,60 @@ export class StageEngine {
                 this.config.pose = pose;
             this.onPoseChange?.(pose);
         }
-        else if (this.selected) {
+        else if (this.selected && this.selected !== 'prop') {
             const object = this.selected === 'subject' ? (this.config.version === 3 ? (this.personId ? this.peopleRigs.get(this.personId)?.root : null) : this.subjectRoot) : this.selected === 'camera' ? this.camera : this.light;
             if (!object)
                 return;
             this.onMove(this.selected, tuple(object.position), [degrees(object.rotation.x), degrees(object.rotation.y), degrees(object.rotation.z)]);
         }
         this.invalidate();
-    };
-    finishGesture = () => { if (this.disposed || !this.transform?.dragging)
-        return; this.transform.pointerUp(null); this.transform.disconnect(); this.transform.connect(this.renderers[0].domElement); this.controls.enabled = true; this.invalidate(); };
+    }
+    onFinishGesture = () => this.finishGesture();
+    finishGesture() { if (this.disposed || !this.transform?.dragging)
+        return; this.transform.pointerUp(null); this.transform.disconnect(); this.transform.connect(this.renderers[0].domElement); this.controls.enabled = true; this.invalidate(); }
     cancelGesture = () => { this.transform?.reset(); this.finishGesture(); };
     gestureKey = (event) => { if (event.key === 'Escape' && this.transform?.dragging && !(event.target instanceof HTMLInputElement)) {
         event.preventDefault();
         event.stopImmediatePropagation();
         this.cancelGesture();
     } };
-    pickJoint = (event) => {
-        if (this.editingLocked)
+    onPickJoint = (event) => this.pickJoint(event);
+    pickJoint(event) {
+        if (this.editingLocked || event.button !== 0 || this.transform.axis)
             return;
-        if (this.config?.version === 3 && event.button === 0 && !this.transform.axis) {
-            const rect = this.left.getBoundingClientRect(), ray = new T.Raycaster();
-            ray.setFromCamera(new T.Vector2((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1), this.editor);
-            const hit = ray.intersectObject(this.peopleRoot, true)[0];
-            const id = hit && this.personForObject(hit.object);
-            if (id && (!this.poseEditing || id !== this.personId)) {
-                this.personSelect?.(id);
+        const rect = this.left.getBoundingClientRect();
+        if (!rect.width || !rect.height)
+            return;
+        const rig = this.config?.version === 3 ? (this.personId ? this.peopleRigs.get(this.personId)?.rig : undefined) : this.rig;
+        if (this.poseEditing && this.selected === 'subject' && rig) {
+            const point = new T.Vector2(event.clientX - rect.left, event.clientY - rect.top);
+            const nearest = jointIds.map(id => { const p = rig.joints[id].getWorldPosition(new T.Vector3()).project(this.editor); return { id, p, d: point.distanceTo(new T.Vector2((p.x + 1) * rect.width / 2, (1 - p.y) * rect.height / 2)) }; }).filter(v => v.p.z > -1 && v.p.z < 1 && v.d <= 13).sort((a, b) => a.d - b.d || a.p.z - b.p.z)[0];
+            if (nearest) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if (this.onJointSelect?.(nearest.id) === false)
+                    return;
+                this.joint = nearest.id;
+                this.attachControls();
+                this.invalidate();
                 return;
             }
         }
-        const rig = this.config?.version === 3 ? (this.personId ? this.peopleRigs.get(this.personId)?.rig : undefined) : this.rig;
-        if (!this.poseEditing || this.selected !== 'subject' || !rig || event.button !== 0 || this.transform.axis)
-            return;
-        const rect = this.left.getBoundingClientRect(), point = new T.Vector2(event.clientX - rect.left, event.clientY - rect.top);
-        const nearest = jointIds.map(id => { const p = rig.joints[id].getWorldPosition(new T.Vector3()).project(this.editor); return { id, p, d: point.distanceTo(new T.Vector2((p.x + 1) * rect.width / 2, (1 - p.y) * rect.height / 2)) }; }).filter(v => v.p.z > -1 && v.p.z < 1 && v.d <= 13).sort((a, b) => a.d - b.d || a.p.z - b.p.z)[0];
-        if (!nearest)
-            return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (this.onJointSelect?.(nearest.id) === false)
-            return;
-        this.joint = nearest.id;
-        this.attachControls();
-        this.invalidate();
-    };
+        if (this.config?.version === 3) {
+            const ray = new T.Raycaster();
+            ray.setFromCamera(new T.Vector2((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1), this.editor);
+            const hit = ray.intersectObject(this.stageV3Root, true)[0], pid = hit && this.personForObject(hit.object);
+            if (pid && (!this.poseEditing || pid !== this.personId)) {
+                this.personSelect?.(pid);
+                return;
+            }
+            const prId = hit && this.propForObject(hit.object);
+            if (prId) {
+                this.propSelect?.(prId);
+                return;
+            }
+        }
+    }
     setPoseEditing(enabled, joint) { if (enabled && !this.poseEditing)
         this.focusSubject(); this.poseEditing = enabled; this.joint = joint; this.attachControls(); this.invalidate(); }
     setEditingLocked(value) { if (this.editingLocked === value)
@@ -390,7 +430,7 @@ export class StageEngine {
                 marker.material.color.setHex(id === this.joint ? 0xffd55f : id.startsWith('right') ? 0xeebf7a : 0x76dfc4);
                 marker.scale.setScalar(id === this.joint ? 1.35 : 1);
             }
-        const object = poseActive ? rig.joints[this.joint] : this.selected === 'subject' ? (this.config.version === 3 ? (this.personId ? this.peopleRigs.get(this.personId)?.root : null) : this.subjectRoot) : this.selected === 'camera' ? this.camera : this.selected === 'light' ? this.light : null;
+        const object = poseActive ? rig.joints[this.joint] : this.selected === 'prop' ? (this.config.version === 3 && this.propId ? this.propMeshes.get(this.propId)?.root ?? null : null) : this.selected === 'subject' ? (this.config.version === 3 ? (this.personId ? this.peopleRigs.get(this.personId)?.root ?? null : null) : this.subjectRoot) : this.selected === 'camera' ? this.camera : this.selected === 'light' ? this.light : null;
         if (!object) {
             this.transform.detach();
             return;
@@ -400,9 +440,9 @@ export class StageEngine {
             this.transform.attach(object);
         }
         const locked = this.selected === 'camera' || this.selected === 'light' ? this.config[this.selected].aim === 'target' : false;
-        const mode = poseActive ? 'rotate' : locked ? 'translate' : this.mode;
-        this.transform.setMode(mode);
-        this.transform.setSpace(poseActive || mode === 'rotate' ? 'local' : 'world');
+        const effectiveMode = poseActive ? 'rotate' : locked ? 'translate' : (this.mode === 'scale' && this.selected !== 'prop' ? 'translate' : this.mode);
+        this.transform.setMode(effectiveMode);
+        this.transform.setSpace(poseActive || effectiveMode === 'rotate' || effectiveMode === 'scale' ? 'local' : 'world');
         for (const axis of ['X', 'Y', 'Z'])
             this.transform[`show${axis}`] = !poseActive || !!jointDefinitions[this.joint].axes[axis];
         this.transform.showE = !poseActive;
@@ -411,9 +451,14 @@ export class StageEngine {
     personForObject(object) { for (let n = object; n && n !== this.peopleRoot; n = n.parent)
         if (typeof n.userData.personId === 'string')
             return n.userData.personId; return null; }
+    propForObject(object) { for (let n = object; n && n !== this.propsRoot; n = n.parent)
+        if (typeof n.userData.propId === 'string')
+            return n.userData.propId; return null; }
     setPeopleInteraction(id, onMove, onSelect, report) { if (this.personId !== id)
         this.finishGesture(); this.personId = id; this.personMove = onMove; this.personSelect = onSelect; this.spatialReport = report; this.attachControls(); this.invalidate(); }
-    contentRoot() { return this.config?.version === 3 ? this.peopleRoot : this.subjectRoot; }
+    setPropsInteraction(id, onMove, onSelect) { if (this.propId !== id)
+        this.finishGesture(); this.propId = id; this.propMove = onMove; this.propSelect = onSelect; this.attachControls(); this.invalidate(); }
+    contentRoot() { return this.config?.version === 3 ? this.stageV3Root : this.subjectRoot; }
     contentBounds() { const box = new T.Box3().setFromObject(this.contentRoot()); return box.isEmpty() ? new T.Box3().setFromCenterAndSize(new T.Vector3().fromArray(this.config.target), new T.Vector3(2, 2, 2)) : box; }
     updatePeople(config) {
         const people = config.version === 3 ? config.people?.persons ?? [] : [], ids = new Set(people.map(p => p.id));
@@ -448,6 +493,41 @@ export class StageEngine {
         }
         if (this.personId && !ids.has(this.personId))
             this.personId = null;
+    }
+    updateProps(config) {
+        const props = config.version === 3 ? config.props ?? [] : [], byId = new Map(props.map(p => [p.id, p]));
+        for (const [id, p] of this.propMeshes) {
+            const next = byId.get(id);
+            if (!next || next.shape !== p.shape) {
+                if (this.transform?.object === p.root) {
+                    this.finishGesture();
+                    this.transform.detach();
+                }
+                this.propsRoot.remove(p.root);
+                releaseObject(p.root);
+                this.propMeshes.delete(id);
+            }
+        }
+        for (const prop of props) {
+            let item = this.propMeshes.get(prop.id);
+            if (!item) {
+                const root = new T.Group();
+                root.userData.propId = prop.id;
+                const mesh = new T.Mesh(createPropGeometry(prop.shape), new T.MeshStandardMaterial({ color: prop.color, roughness: 0.45, metalness: 0.1 }));
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                root.add(mesh);
+                this.propsRoot.add(root);
+                item = { root, mesh, shape: prop.shape };
+                this.propMeshes.set(prop.id, item);
+            }
+            item.root.position.fromArray(prop.position);
+            item.root.rotation.set(...prop.rotation.map(radians), 'YXZ');
+            item.root.scale.fromArray(prop.scale);
+            item.mesh.material.color.set(prop.color);
+        }
+        if (this.propId && !byId.has(this.propId))
+            this.propId = null;
     }
     reportSpatial() {
         if (!this.spatialReport || this.config.version !== 3)
@@ -511,6 +591,7 @@ export class StageEngine {
         this.light.shadow.camera.far = Math.max(40, this.light.position.distanceTo(this.light.target.position) * 5);
         this.light.shadow.camera.updateProjectionMatrix();
         this.updatePeople(config);
+        this.updateProps(config);
         if (this.rig)
             applyPose(this.rig, poseOf(config));
         const root = rootOf(config);
@@ -754,7 +835,7 @@ export class StageEngine {
     invalidate = () => { if (this.disposed || this.lost || this.frame)
         return; this.frame = requestAnimationFrame(() => { this.frame = 0; lifecycle.pendingFrames--; publish(); this.render(); }); lifecycle.pendingFrames++; publish(); };
     render() { const started = this.spatialReport ? performance.now() : 0; if (this.disposed || this.lost || !this.config)
-        return; this.subjectRoot.visible = this.config.version !== 3 && this.identityMatches(this.config); this.peopleRoot.visible = this.config.version === 3 && this.identityMatches(this.config); try {
+        return; this.subjectRoot.visible = this.config.version !== 3 && this.identityMatches(this.config); this.stageV3Root.visible = this.config.version === 3 && this.identityMatches(this.config); try {
         for (const [index, slot] of [this.left, this.right].entries()) {
             const r = this.renderers[index], w = Math.max(1, slot.clientWidth), h = Math.max(1, slot.clientHeight);
             if (r.domElement.width !== Math.floor(w * r.getPixelRatio()) || r.domElement.height !== Math.floor(h * r.getPixelRatio()))
@@ -799,14 +880,14 @@ export class StageEngine {
                     handles.push({ axis: n.name, x: (v.x + 1) * this.left.clientWidth / 2, y: (1 - v.y) * this.left.clientHeight / 2 });
             }
         }
-    } }); this.host.dataset.metrics = JSON.stringify({ loadedContentId: this.modelContentId, loadedBuiltin: this.modelBuiltin, modelEpoch: this.modelEpoch, configurationEpoch: this.configurationEpoch, modelPending: this.modelPending, modelMatches: this.identityMatches(this.config), renders: this.renders, shooting: this.shooting?.diagnostics(), focusPick: this.lastFocusPick, pending: !!this.frame, dragging: this.transform?.dragging || false, orbitEnabled: this.controls?.enabled, helpersLayer: 1, gizmoAxis: this.transform?.axis, selected: this.selected, transformMode: this.transform?.mode, editorPosition: this.editor.position.toArray(), shootingLayerMask: this.camera.layers.mask, editorLayerMask: this.editor.layers.mask, lightType: this.light.type, decay: this.light.decay, fov: this.camera.fov, zoom: this.camera.zoom, effectiveFov: this.camera.getEffectiveFOV(), focalLengthMm: focalLengthOf(this.config.camera), sensorHeightMm, sensorWidthMm: sensorHeightMm * this.camera.aspect, projectionMatrix: this.camera.projectionMatrix.toArray(), shootingActualViewport: this.renderers[1].getCurrentViewport(new T.Vector4()).toArray(), shootingBuffer: [this.renderers[1].domElement.width, this.renderers[1].domElement.height], shootingViewport: this.renderers[1].getViewport(new T.Vector4()).toArray(), frustumPoints: Array.from(this.frustum.geometry.getAttribute('position').array), editorFov: this.editor.fov, editorZoom: this.editor.zoom, aspect: this.camera.aspect, actualCameraPosition: this.camera.position.toArray(), actualCameraRotation: this.orientation('camera'), actualLightPosition: this.light.position.toArray(), lightPower: this.light.intensity, ambient: this.ambient.intensity, config: this.config, actualRoot: { position: tuple(this.subjectRoot.position), rotation: [degrees(this.subjectRoot.rotation.x), degrees(this.subjectRoot.rotation.y), degrees(this.subjectRoot.rotation.z)] }, poseEditing: this.poseEditing && !!this.rig, selectedJoint: this.rig ? this.joint : null, joints: this.rig ? Object.fromEntries(jointIds.map(id => { const world = this.rig.joints[id].getWorldPosition(new T.Vector3()), p = world.clone().project(this.editor); return [id, { world: world.toArray(), shootPosition: world.clone().project(this.camera).toArray(), localRotation: this.rig.joints[id].rotation.toArray().slice(0, 3).map(n => degrees(n)), x: (p.x + 1) * this.left.clientWidth / 2, y: (1 - p.y) * this.left.clientHeight / 2, editorMarker: this.rig.markers[id].visible, previewMarker: this.rig.markers[id].visible && this.rig.markers[id].layers.test(this.camera.layers) }]; })) : null, handles, backdrop: this.backdrop?.diagnostics(), groundVisible: this.floor.visible, memory: this.renderers.map(r => ({ ...r.info.memory })), subjectBox: this.subject ? this.contentBounds().getSize(new T.Vector3()).toArray() : null }); }
+    } }); this.host.dataset.metrics = JSON.stringify({ loadedContentId: this.modelContentId, loadedBuiltin: this.modelBuiltin, modelEpoch: this.modelEpoch, configurationEpoch: this.configurationEpoch, modelPending: this.modelPending, modelMatches: this.identityMatches(this.config), renders: this.renders, shooting: this.shooting?.diagnostics(), focusPick: this.lastFocusPick, pending: !!this.frame, dragging: this.transform?.dragging || false, orbitEnabled: this.controls?.enabled, helpersLayer: 1, gizmoAxis: this.transform?.axis, selected: this.selected, transformMode: this.transform?.mode, propCount: this.propMeshes.size, editorPosition: this.editor.position.toArray(), shootingLayerMask: this.camera.layers.mask, editorLayerMask: this.editor.layers.mask, lightType: this.light.type, decay: this.light.decay, fov: this.camera.fov, zoom: this.camera.zoom, effectiveFov: this.camera.getEffectiveFOV(), focalLengthMm: focalLengthOf(this.config.camera), sensorHeightMm, sensorWidthMm: sensorHeightMm * this.camera.aspect, projectionMatrix: this.camera.projectionMatrix.toArray(), shootingActualViewport: this.renderers[1].getCurrentViewport(new T.Vector4()).toArray(), shootingBuffer: [this.renderers[1].domElement.width, this.renderers[1].domElement.height], shootingViewport: this.renderers[1].getViewport(new T.Vector4()).toArray(), frustumPoints: Array.from(this.frustum.geometry.getAttribute('position').array), editorFov: this.editor.fov, editorZoom: this.editor.zoom, aspect: this.camera.aspect, actualCameraPosition: this.camera.position.toArray(), actualCameraRotation: this.orientation('camera'), actualLightPosition: this.light.position.toArray(), lightPower: this.light.intensity, ambient: this.ambient.intensity, config: this.config, actualRoot: { position: tuple(this.subjectRoot.position), rotation: [degrees(this.subjectRoot.rotation.x), degrees(this.subjectRoot.rotation.y), degrees(this.subjectRoot.rotation.z)] }, poseEditing: this.poseEditing && !!this.rig, selectedJoint: this.rig ? this.joint : null, joints: this.rig ? Object.fromEntries(jointIds.map(id => { const world = this.rig.joints[id].getWorldPosition(new T.Vector3()), p = world.clone().project(this.editor); return [id, { world: world.toArray(), shootPosition: world.clone().project(this.camera).toArray(), localRotation: this.rig.joints[id].rotation.toArray().slice(0, 3).map(n => degrees(n)), x: (p.x + 1) * this.left.clientWidth / 2, y: (1 - p.y) * this.left.clientHeight / 2, editorMarker: this.rig.markers[id].visible, previewMarker: this.rig.markers[id].visible && this.rig.markers[id].layers.test(this.camera.layers) }]; })) : null, handles, backdrop: this.backdrop?.diagnostics(), groundVisible: this.floor.visible, memory: this.renderers.map(r => ({ ...r.info.memory })), subjectBox: this.subject ? this.contentBounds().getSize(new T.Vector3()).toArray() : null }); }
     dispose() { if (this.disposed)
-        return; this.disposed = true; this.invalidateIdentity(); this.modelPending = false; this.gate.cancel(); this.loadAbort?.abort(); this.cancelFrame(); this.observer?.disconnect(); const canvas = this.renderers[0]?.domElement; canvas?.removeEventListener('pointerdown', this.pickJoint, true); canvas?.removeEventListener('pointercancel', this.cancelGesture); canvas?.removeEventListener('lostpointercapture', this.finishGesture); window.removeEventListener('blur', this.finishGesture); window.removeEventListener('keydown', this.gestureKey, true); this.controls?.removeEventListener('change', this.invalidate); this.controls?.dispose(); if (this.transform) {
+        return; this.disposed = true; this.invalidateIdentity(); this.modelPending = false; this.gate.cancel(); this.loadAbort?.abort(); this.cancelFrame(); this.observer?.disconnect(); const canvas = this.renderers[0]?.domElement; canvas?.removeEventListener('pointerdown', this.onPickJoint, true); canvas?.removeEventListener('pointercancel', this.cancelGesture); canvas?.removeEventListener('lostpointercapture', this.onFinishGesture); window.removeEventListener('blur', this.onFinishGesture); window.removeEventListener('keydown', this.gestureKey, true); this.controls?.removeEventListener('change', this.invalidate); this.controls?.dispose(); if (this.transform) {
         this.transform.removeEventListener('change', this.invalidate);
-        this.transform.removeEventListener('objectChange', this.objectChanged);
+        this.transform.removeEventListener('objectChange', this.onObjectChanged);
         this.transform.removeEventListener('dragging-changed', this.dragHandler);
         this.transform.detach();
         this.scene.remove(this.helper);
         this.transform.dispose();
-    } ; this.handlers.forEach(({ canvas, lost }) => canvas.removeEventListener('webglcontextlost', lost)); this.scene.background = null; this.scene.environment = null; this.shooting?.dispose(); this.backdrop?.dispose(); this.light.shadow.dispose(); releaseObject(this.scene); this.scene.clear(); lifecycle.lastReleased = []; this.renderers.forEach(r => { r.renderLists.dispose(); r.dispose(); r.forceContextLoss(); r.domElement.remove(); lifecycle.lastReleased.push({ ...r.info.memory, contextLost: r.getContext().isContextLost() }); }); lifecycle.active--; lifecycle.disposed++; publish(); }
+    } ; this.handlers.forEach(({ canvas, lost }) => canvas.removeEventListener('webglcontextlost', lost)); this.scene.background = null; this.scene.environment = null; this.shooting?.dispose(); this.backdrop?.dispose(); this.light.shadow.dispose(); releaseObject(this.scene); this.propMeshes.clear(); this.scene.clear(); lifecycle.lastReleased = []; this.renderers.forEach(r => { r.renderLists.dispose(); r.dispose(); r.forceContextLoss(); r.domElement.remove(); lifecycle.lastReleased.push({ ...r.info.memory, contextLost: r.getContext().isContextLost() }); }); lifecycle.active--; lifecycle.disposed++; publish(); }
 }

@@ -1,7 +1,7 @@
 import type { StageSettings } from './stage3d/state'
 import {makeStudioSource,studioSha256} from '../shared/studio-provenance.mjs'
 export type StudioOwner={libraryId:string;copyId:string;projectId:string;graphId:string}
-export type StudioRecord={owner:StudioOwner;studioId:string;sceneRevision:number;scene:StageSettings|null;graphRevision:number;assetRevision?:number;dirty:boolean;peopleStatus?:{personId:string;available:boolean;message?:string}[];personMaterials?:{assetNodeId:string;mediaVersionId:string;sha256:string;name:string;available:boolean}[];receipt?:{requestId:string}}
+export type StudioRecord={owner:StudioOwner;studioId:string;sceneRevision:number;scene:StageSettings|null;graphRevision:number;assetRevision?:number;dirty:boolean;peopleStatus?:{personId:string;available:boolean;message?:string}[];propsStatus?:{propId:string;available:boolean;kind?:string;code?:string;message?:string}[];personMaterials?:{assetNodeId:string;mediaVersionId:string;sha256:string;name:string;available:boolean}[];receipt?:{requestId:string}}
 export type StudioRead={owner:StudioOwner;studioId:string}
 export type StudioApply=StudioRead&{requestId:string;expectedSceneRevision:number;scene:StageSettings}
 export type StudioPublish=StudioRead&{requestId:string;expectedSceneRevision:number;expectedGraphRevision:number;expectedAssetRevision?:number;pngBytes:Uint8Array;pngSha256:string;sourceJson:string;sourceSha256:string;name:string;usage:'studio'}

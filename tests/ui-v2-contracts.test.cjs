@@ -546,3 +546,611 @@ test('UI v2 rendered components switch completely to English with zero CJK chrom
     global.window = prevWindow;
   }
 });
+
+test('UI v2 3D Studio wires prop controls, mode/pose guards, camera target, backdrop toggles, ambient, and light aim', async () => {
+  const studioSrc = read('src-v2/components/StudioModalV2.tsx');
+  assert.match(studioSrc, /setPropsInteraction/);
+  assert.match(studioSrc, /\bnewProp\b/);
+  assert.match(studioSrc, /\bassertPropCapacity\b/);
+  assert.match(studioSrc, /spatialContract\.maximumProps/);
+  assert.match(studioSrc, /overPropCapacity/);
+  assert.match(studioSrc, /setPoseEditing\(false\)/);
+  assert.match(studioSrc, /===\s*'scale'\s*\?\s*'translate'/);
+  assert.match(studioSrc, /backdrop\.show/);
+  assert.match(studioSrc, /backdrop\.ground/);
+  assert.match(studioSrc, /scene\.ambient/);
+  assert.match(studioSrc, /light\.aim/);
+  assert.match(studioSrc, /function\s+lightAim\b/);
+  assert.match(studioSrc, /scene\.target/);
+
+  const Module = require('node:module');
+  const ts = require('typescript');
+  const { pathToFileURL } = require('node:url');
+  const locale = await import(pathToFileURL(path.join(ROOT, 'shared/ui-locale.mjs')).href);
+  const provenance = await import(pathToFileURL(path.join(ROOT, 'shared/studio-provenance.mjs')).href);
+
+  const loadTs = (rel, mocks) => {
+    const file = path.join(ROOT, rel);
+    const m = new Module(file, module);
+    m.filename = file;
+    m.paths = Module._nodeModulePaths(path.dirname(file));
+    const orig = m.require.bind(m);
+    m.require = name => {
+      if (Object.hasOwn(mocks, name)) return mocks[name];
+      if (name.endsWith('.css')) return {};
+      if (name.startsWith('.')) {
+        const direct = path.resolve(path.dirname(file), name);
+        const resolved = ['.tsx', '.ts', ''].map(ext => direct + ext).find(p => fs.existsSync(p) && fs.statSync(p).isFile());
+        if (resolved) return loadTs(path.relative(ROOT, resolved), mocks);
+      }
+      return orig(name);
+    };
+    m._compile(
+      ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true, target: ts.ScriptTarget.ES2022 }
+      }).outputText,
+      file
+    );
+    return m.exports;
+  };
+
+  let cursor = 0, slots = [], effects = [];
+  let invalidInputs = [];
+  const react = {
+    createElement: (type, props, ...children) => {
+      if (props?.ref && typeof props.ref === 'object') {
+        props.ref.current = props.ref.current ?? {
+          querySelector: () => invalidInputs[0] ?? null,
+          querySelectorAll: sel => (sel === 'input:invalid' ? invalidInputs : [])
+        };
+      }
+      return { type, props: { ...props, children } };
+    },
+    Fragment: 'fragment',
+    useRef: v => { const i = cursor++; return slots[i] ?? (slots[i] = { current: v }); },
+    useState: v => {
+      const i = cursor++;
+      if (!slots[i]) slots[i] = { value: typeof v === 'function' ? v() : v };
+      return [slots[i].value, next => { slots[i].value = typeof next === 'function' ? next(slots[i].value) : next; }];
+    },
+    useEffect: (fn, deps) => {
+      const i = cursor++, old = slots[i];
+      if (!old || !deps || deps.some((x, idx) => !Object.is(x, old.deps[idx]))) {
+        slots[i] = { deps, cleanup: old?.cleanup };
+        effects.push(() => { slots[i].cleanup?.(); slots[i].cleanup = fn(); });
+      }
+    }
+  };
+  const render = (comp, props) => {
+    cursor = 0; effects = [];
+    const tree = comp(props);
+    for (const f of effects) f();
+    return tree;
+  };
+  const findAll = (node, pred, out = []) => {
+    if (!node || typeof node !== 'object') return out;
+    if (Array.isArray(node)) { for (const x of node) findAll(x, pred, out); return out; }
+    if (pred(node)) out.push(node);
+    const ch = node.props?.children;
+    if (ch !== undefined) findAll(Array.isArray(ch) ? ch.flat(Infinity) : ch, pred, out);
+    return out;
+  };
+  const textOf = node => {
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
+    if (!node || typeof node !== 'object') return '';
+    if (Array.isArray(node)) return node.map(textOf).join('');
+    const ch = node.props?.children;
+    return ch === undefined ? '' : textOf(Array.isArray(ch) ? ch.flat(Infinity) : ch);
+  };
+
+  let engineInstance = null;
+  class FakeStageEngine {
+    constructor() {
+      this.updates = [];
+      this.poseCalls = [];
+      this.lockedCalls = [];
+      this.propSelect = null;
+      this.propMove = null;
+      this.personSelect = null;
+      engineInstance = this;
+    }
+    update(config, selected, mode) { this.updates.push({ config: structuredClone(config), selected, mode }); }
+    setEditingLocked(v) { this.lockedCalls.push(v); }
+    load() { return Promise.resolve({ accepted: true, contentId: null }); }
+    focusSubject() {}
+    setPeopleInteraction(id, onMove, onSelect) { this.personId = id; this.personMove = onMove; this.personSelect = onSelect; }
+    setPropsInteraction(id, onMove, onSelect) { this.propId = id; this.propMove = onMove; this.propSelect = onSelect; }
+    setPoseEditing(enabled, joint) { this.poseCalls.push({ enabled, joint }); }
+    orientation(which) { return which === 'light' ? [12, 34, 56] : [1, 2, 3]; }
+    dispose() {}
+  }
+
+  const prevWindow = global.window;
+  const prevLang = locale.localeStore.getSnapshot();
+  global.window = { canvasAPI: {}, addEventListener() {}, removeEventListener() {} };
+
+  try {
+    locale.localeStore.setLanguage('zh-CN');
+    const icons = new Proxy({}, { get: (_t, k) => String(k) });
+    const stateMod = loadTs('src/stage3d/state.ts', {});
+    const spatialMod = loadTs('src/stage3d/spatial-state.ts', {});
+    const studioMod = loadTs('src-v2/components/StudioModalV2.tsx', {
+      react,
+      'lucide-react': icons,
+      '../../shared/ui-locale.mjs': locale,
+      '../shared/studio-provenance.mjs': provenance,
+      '../../src/stage3d/engine': { StageEngine: FakeStageEngine },
+      '../../src/stage3d/builtin-pose-presets': { applyBuiltin: s => s },
+      '../../src/StudioPoseControls': {
+        StudioPoseControls: ({ editing, onEditing }) => ({ type: 'StudioPoseControls', props: { editing, onEditing } })
+      }
+    });
+
+    const owner = { libraryId: 'lib1', copyId: 'copy1', projectId: 'proj1', graphId: 'g1' };
+    const studioId = 'studio-1';
+    const baseScene = spatialMod.enablePeople(
+      { ...stateMod.defaultStage(), subject: { kind: 'builtin', id: 'person' } },
+      studioId,
+      'person-1'
+    );
+    const appliedScenes = [];
+    let currentRecord = {
+      owner,
+      studioId,
+      sceneRevision: 1,
+      graphRevision: 1,
+      dirty: false,
+      personMaterials: [{ assetNodeId: 'asset-1', mediaVersionId: 'mv-1', sha256: 'a'.repeat(64), name: 'ProductRef.png', available: true }],
+      scene: structuredClone(baseScene)
+    };
+    const adapter = {
+      readStudio: async () => structuredClone(currentRecord),
+      applyStudio: async q => {
+        appliedScenes.push(structuredClone(q.scene));
+        currentRecord = { ...currentRecord, sceneRevision: currentRecord.sceneRevision + 1, scene: structuredClone(q.scene) };
+        return structuredClone(currentRecord);
+      },
+      publishStudioPng: async () => ({ assetId: 'a1', versionId: 'v1' })
+    };
+    const props = { owner, studioId, adapter, onClose() {} };
+
+    let tree = render(studioMod.StudioModalV2, props);
+    await new Promise(r => setTimeout(r, 0));
+    tree = render(studioMod.StudioModalV2, props);
+    await new Promise(r => setTimeout(r, 0));
+    tree = render(studioMod.StudioModalV2, props);
+
+    assert.ok(engineInstance, 'StageEngine must initialize');
+    assert.equal(typeof engineInstance.propSelect, 'function', 'setPropsInteraction must wire onSelect');
+    assert.equal(typeof engineInstance.propMove, 'function', 'setPropsInteraction must wire onMove');
+
+    // Enable pose editing first, then add a prop — pose editing must turn off and selected must become 'prop'
+    const poseBtn = findAll(tree, n => n.type === 'button' && textOf(n).includes('调关节'))[0];
+    assert.ok(poseBtn);
+    poseBtn.props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.poseCalls.at(-1).enabled, true);
+
+    const addPropBtn = findAll(tree, n => n.type === 'button' && textOf(n).includes('添加道具'))[0];
+    assert.ok(addPropBtn, 'Add prop button must exist');
+    addPropBtn.props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+
+    assert.equal(engineInstance.poseCalls.at(-1).enabled, false, 'Adding prop must disable pose editing');
+    assert.equal(engineInstance.updates.at(-1).selected, 'prop');
+    assert.equal(engineInstance.updates.at(-1).mode, 'translate');
+    assert.equal(engineInstance.updates.at(-1).config.props.length, 1);
+
+    // Switch shape to sphere and gizmo mode to scale
+    const sphereBtn = findAll(tree, n => n.type === 'button' && textOf(n).trim() === '球体')[0];
+    assert.ok(sphereBtn, 'Sphere shape chip must exist');
+    sphereBtn.props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).config.props[0].shape, 'sphere');
+
+    const scaleBtn = findAll(tree, n => n.type === 'button' && textOf(n).includes('缩放'))[0];
+    assert.ok(scaleBtn, 'Scale mode button must exist');
+    scaleBtn.props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).mode, 'scale');
+    assert.equal(engineInstance.updates.at(-1).selected, 'prop');
+
+    // Viewport personSelect while in 'scale' mode must switch to 'subject' and reset 'scale' to 'translate'
+    engineInstance.personSelect('person-1');
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).selected, 'subject');
+    assert.equal(engineInstance.updates.at(-1).mode, 'translate');
+
+    // Viewport propSelect while pose editing is true must force poseEditing=false and selected='prop'
+    const poseBtn2 = findAll(tree, n => n.type === 'button' && textOf(n).includes('调关节'))[0];
+    poseBtn2.props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.poseCalls.at(-1).enabled, true);
+
+    const addedPropId = engineInstance.updates.at(-1).config.props[0].id;
+    engineInstance.propSelect(addedPropId);
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.poseCalls.at(-1).enabled, false, 'Viewport propSelect must disable pose editing');
+    assert.equal(engineInstance.updates.at(-1).selected, 'prop');
+
+    // Switch back to scale, then click Camera toolbar button — must reset scale off
+    findAll(tree, n => n.type === 'button' && textOf(n).includes('缩放'))[0].props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).mode, 'scale');
+
+    findAll(tree, n => n.type === 'button' && textOf(n).includes('相机'))[0].props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).selected, 'camera');
+    assert.equal(engineInstance.updates.at(-1).mode, 'translate');
+
+    // Re-select prop chip -> scale -> click person chip -> must reset scale off
+    findAll(tree, n => n.type === 'button' && textOf(n).includes('1. 道具01'))[0].props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).selected, 'prop');
+    findAll(tree, n => n.type === 'button' && textOf(n).includes('缩放'))[0].props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).mode, 'scale');
+    findAll(tree, n => n.type === 'button' && textOf(n).includes('1. 人物01'))[0].props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).selected, 'subject');
+    assert.equal(engineInstance.updates.at(-1).mode, 'translate');
+
+    // Verify propMove updates matching prop, precision transform inputs & materialRef work, and delete exits 'prop'/'scale'
+    engineInstance.propMove(addedPropId, [1, 2, 3], [10, 20, 30], [2, 2, 2]);
+    tree = render(studioMod.StudioModalV2, props);
+    assert.deepEqual(engineInstance.updates.at(-1).config.props[0].position, [1, 2, 3]);
+    assert.deepEqual(engineInstance.updates.at(-1).config.props[0].scale, [2, 2, 2]);
+
+    const posInputs = findAll(tree, n => n.type === 'label' && textOf(n).startsWith('位置 '));
+    const propPosInputs = posInputs.slice(-3);
+    assert.equal(propPosInputs.length, 3, 'Prop position X/Y/Z inputs must render');
+    for (const lbl of propPosInputs) {
+      assert.equal(findAll(lbl, n => n.type === 'input')[0].props.step, 'any', 'Prop position input must use step="any"');
+    }
+    const rotInputs = findAll(tree, n => n.type === 'label' && textOf(n).startsWith('旋转 '));
+    assert.equal(rotInputs.length, 3, 'Prop rotation X/Y/Z inputs must render');
+    for (const lbl of rotInputs) {
+      assert.equal(findAll(lbl, n => n.type === 'input')[0].props.step, 'any', 'Prop rotation input must use step="any"');
+    }
+    const scaleInputs = findAll(tree, n => n.type === 'label' && textOf(n).startsWith('缩放 '));
+    assert.equal(scaleInputs.length, 3, 'Prop scale X/Y/Z inputs must render');
+    for (const lbl of scaleInputs) {
+      assert.equal(findAll(lbl, n => n.type === 'input')[0].props.step, 'any', 'Prop scale input must use step="any"');
+    }
+    const scaleX = findAll(scaleInputs[0], n => n.type === 'input')[0];
+    scaleX.props.onChange({ target: { valueAsNumber: 0 } });
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).config.props[0].scale[0], 2, 'Out-of-range scale 0 must be rejected');
+    scaleX.props.onChange({ target: { valueAsNumber: 3.5 } });
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).config.props[0].scale[0], 3.5);
+
+    const propMatSelect = findAll(tree, n => n.type === 'label' && textOf(n).includes('关联产品参考图（仅记录）'))[0];
+    assert.ok(propMatSelect, 'Prop materialRef select must render');
+    findAll(propMatSelect, n => n.type === 'select')[0].props.onChange({ target: { value: 'asset-1|mv-1' } });
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).config.props[0].materialRef.assetNodeId, 'asset-1');
+
+    // Camera tab: target XYZ inputs
+    findAll(tree, n => n.type === 'button' && String(n.props?.className ?? '').includes('v2-studio-tab') && textOf(n).includes('机位构图'))[0].props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    const targetLabels = findAll(tree, n => n.type === 'label' && textOf(n).includes('目标焦点'));
+    assert.equal(targetLabels.length, 3, 'Camera tab must expose X/Y/Z target inputs');
+    for (const lbl of targetLabels) {
+      assert.equal(findAll(lbl, n => n.type === 'input')[0].props.step, 'any', 'Camera target input must use step="any"');
+    }
+    const targetXInput = findAll(targetLabels[0], n => n.type === 'input')[0];
+    targetXInput.props.onChange({ target: { valueAsNumber: 1.25 } });
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).config.target[0], 1.25);
+
+    // action() must ignore pure stepMismatch but still block rangeOverflow and valueMissing
+    let reportCalls = 0;
+    invalidInputs = [{ validity: { stepMismatch: true }, reportValidity() { reportCalls++; } }];
+    findAll(tree, n => n.type === 'button' && textOf(n).includes('仅应用'))[0].props.onClick();
+    await new Promise(r => setTimeout(r, 0));
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(reportCalls, 0, 'action() must ignore pure stepMismatch');
+    assert.equal(appliedScenes.length, 1, 'action() must proceed with apply when only stepMismatch is set');
+
+    findAll(tree, n => n.type === 'label' && textOf(n).includes('目标焦点'))
+      .map(lbl => findAll(lbl, n => n.type === 'input')[0])[0]
+      .props.onChange({ target: { valueAsNumber: 1.5 } });
+    tree = render(studioMod.StudioModalV2, props);
+    invalidInputs = [{ validity: { stepMismatch: true, rangeOverflow: true }, reportValidity() { reportCalls++; } }];
+    findAll(tree, n => n.type === 'button' && textOf(n).includes('仅应用'))[0].props.onClick();
+    await new Promise(r => setTimeout(r, 0));
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(reportCalls, 1, 'action() must call reportValidity on rangeOverflow');
+    assert.equal(appliedScenes.length, 1, 'action() must block apply on rangeOverflow');
+    assert.ok(textOf(findAll(tree, n => n.props?.role === 'status')[0]).includes('请检查输入的数值范围'));
+
+    invalidInputs = [{ validity: { valueMissing: true }, reportValidity() { reportCalls++; } }];
+    findAll(tree, n => n.type === 'button' && textOf(n).includes('仅应用'))[0].props.onClick();
+    await new Promise(r => setTimeout(r, 0));
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(reportCalls, 2, 'action() must call reportValidity on valueMissing');
+    assert.equal(appliedScenes.length, 1, 'action() must block apply on valueMissing');
+    invalidInputs = [];
+
+    // Lighting tab: backdrop.show, backdrop.ground, ambient, light.aim
+    findAll(tree, n => n.type === 'button' && String(n.props?.className ?? '').includes('v2-studio-tab') && textOf(n).includes('灯光背景'))[0].props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    const showBackdropToggle = findAll(tree, n => n.type === 'label' && textOf(n).includes('显示纯色背景'))[0];
+    const groundToggle = findAll(tree, n => n.type === 'label' && textOf(n).includes('地面显示'))[0];
+    const lightAimToggle = findAll(tree, n => n.type === 'label' && textOf(n).includes('主灯锁定朝向主体'))[0];
+    assert.ok(showBackdropToggle && showBackdropToggle.props.className === 'v2-studio-toggle');
+    assert.ok(groundToggle && groundToggle.props.className === 'v2-studio-toggle');
+    assert.ok(lightAimToggle && lightAimToggle.props.className === 'v2-studio-toggle');
+    findAll(showBackdropToggle, n => n.type === 'input')[0].props.onChange({ target: { checked: false } });
+    findAll(groundToggle, n => n.type === 'input')[0].props.onChange({ target: { checked: false } });
+    findAll(lightAimToggle, n => n.type === 'input')[0].props.onChange({ target: { checked: false } });
+    const ambientInput = findAll(tree, n => n.type === 'input' && n.props.type === 'range' && n.props.max === 2 && n.props.step === 0.05)[0];
+    assert.ok(ambientInput, 'Ambient slider must exist with max=2, step=0.05');
+    ambientInput.props.onChange({ target: { value: '0.85' } });
+    tree = render(studioMod.StudioModalV2, props);
+    const updatedCfg = engineInstance.updates.at(-1).config;
+    assert.equal(updatedCfg.backdrop.show, false);
+    assert.equal(updatedCfg.backdrop.ground, false);
+    assert.equal(updatedCfg.ambient, 0.85);
+    assert.equal(updatedCfg.light.aim, 'free');
+    assert.deepEqual(updatedCfg.light.rotation, [12, 34, 56]);
+    assert.equal(engineInstance.updates.at(-1).mode, 'translate');
+
+    // Back to subject tab: add up to 8 props, confirm disabled at 8, and delete selected prop resets 'scale' & 'prop'
+    findAll(tree, n => n.type === 'button' && String(n.props?.className ?? '').includes('v2-studio-tab') && textOf(n).includes('人物姿势'))[0].props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    for (let k = 2; k <= 8; k++) {
+      findAll(tree, n => n.type === 'button' && textOf(n).includes('添加道具'))[0].props.onClick();
+      tree = render(studioMod.StudioModalV2, props);
+    }
+    assert.equal(engineInstance.updates.at(-1).config.props.length, 8);
+    const addAt8 = findAll(tree, n => n.type === 'button' && textOf(n).includes('添加道具'))[0];
+    assert.equal(addAt8.props.disabled, true, 'Add prop button must disable at 8 props');
+
+    findAll(tree, n => n.type === 'button' && textOf(n).includes('缩放'))[0].props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).mode, 'scale');
+    const delButtons = findAll(tree, n => n.type === 'button' && String(n.props?.className ?? '').includes('v2-danger') && textOf(n).includes('删除'));
+    delButtons.at(-1).props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    assert.equal(engineInstance.updates.at(-1).config.props.length, 7);
+    assert.equal(engineInstance.updates.at(-1).selected, 'subject');
+    assert.equal(engineInstance.updates.at(-1).mode, 'translate');
+
+    // Over-prop capacity (9 props) renders dedicated alert banner, locks engine, and allows deletion back to 8
+    const ninePropsScene = structuredClone(baseScene);
+    ninePropsScene.props = Array.from({ length: 9 }, (_, i) =>
+      spatialMod.newProp(studioId, `P${i + 1}`, `over-prop-${i + 1}`, 'box', [i * 0.5, 0.5, 0])
+    );
+    let changeCb = null;
+    const overRecord = { owner, studioId, sceneRevision: 1, graphRevision: 1, dirty: false, scene: ninePropsScene };
+    let slots2 = [];
+    const savedSlots = slots;
+    slots = slots2;
+    const overAdapter = {
+      onChange: cb => { changeCb = cb; return () => {}; },
+      readStudio: async () => structuredClone(overRecord),
+      applyStudio: async q => ({ ...overRecord, sceneRevision: overRecord.sceneRevision + 1, scene: structuredClone(q.scene) }),
+      publishStudioPng: async () => ({ assetId: 'a1', versionId: 'v1' })
+    };
+    const overProps = { owner, studioId, adapter: overAdapter, onClose() {} };
+    let t2 = render(studioMod.StudioModalV2, overProps);
+    await new Promise(r => setTimeout(r, 0));
+    t2 = render(studioMod.StudioModalV2, overProps);
+    await new Promise(r => setTimeout(r, 0));
+    t2 = render(studioMod.StudioModalV2, overProps);
+    assert.ok(textOf(t2).includes('场景内道具超过 8 个上限，请先删减至 8 个以内后再应用。'));
+    assert.equal(engineInstance.lockedCalls.at(-1), true);
+    // Select prop 9, enter scale mode, then external onChange removes prop 9 -> sync effect exits 'prop' and 'scale'
+    findAll(t2, n => n.type === 'button' && textOf(n).includes('9. P9'))[0].props.onClick();
+    t2 = render(studioMod.StudioModalV2, overProps);
+    findAll(t2, n => n.type === 'button' && textOf(n).includes('缩放'))[0].props.onClick();
+    t2 = render(studioMod.StudioModalV2, overProps);
+    assert.equal(engineInstance.updates.at(-1).selected, 'prop');
+    assert.equal(engineInstance.updates.at(-1).mode, 'scale');
+    overRecord.scene = structuredClone(ninePropsScene);
+    overRecord.scene.props = overRecord.scene.props.slice(0, 8);
+    overRecord.sceneRevision = 2;
+    changeCb();
+    await new Promise(r => setTimeout(r, 0));
+    t2 = render(studioMod.StudioModalV2, overProps);
+    t2 = render(studioMod.StudioModalV2, overProps);
+    assert.equal(engineInstance.updates.at(-1).selected, 'subject');
+    assert.equal(engineInstance.updates.at(-1).mode, 'translate');
+    assert.equal(engineInstance.lockedCalls.at(-1), false);
+    for (const s of slots2) s?.cleanup?.();
+    slots = savedSlots;
+  } finally {
+    for (const s of slots) s?.cleanup?.();
+    locale.localeStore.setLanguage(prevLang);
+    global.window = prevWindow;
+  }
+});
+
+test('StudioModalV2 translates every ui() key to English with zero CJK leakage', async () => {
+  const ts = require('typescript');
+  const Module = require('node:module');
+  const { pathToFileURL } = require('node:url');
+  const locale = await import(pathToFileURL(path.join(ROOT, 'shared/ui-locale.mjs')).href);
+  const provenance = await import(pathToFileURL(path.join(ROOT, 'shared/studio-provenance.mjs')).href);
+  const { messages } = locale;
+  const CJK = /[\u4e00-\u9fff]/;
+
+  const file = path.join(ROOT, 'src-v2/components/StudioModalV2.tsx');
+  const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const studioKeys = new Set();
+  const isUiKeyArg = node => {
+    let cur = node;
+    while (cur.parent) {
+      const p = cur.parent;
+      if (ts.isCallExpression(p)) {
+        const fn = p.expression.getText(sf);
+        if (fn === 'ui' && p.arguments[0] === cur) return true;
+        if (fn === 'uiDetails' && p.arguments[2] === cur) return true;
+        return false;
+      }
+      if (ts.isConditionalExpression(p) || ts.isParenthesizedExpression(p) || ts.isBinaryExpression(p)) {
+        cur = p;
+        continue;
+      }
+      return false;
+    }
+    return false;
+  };
+  const visit = node => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      if (isUiKeyArg(node)) studioKeys.add(node.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+
+  const prevLang = locale.localeStore.getSnapshot();
+  const prevWindow = global.window;
+  global.window = { canvasAPI: {}, addEventListener() {}, removeEventListener() {} };
+
+  try {
+    locale.localeStore.setLanguage('en');
+    const sampleVars = { count: 1, n: '01', deg: 0, axis: 'X', view: 'Front' };
+    for (const key of studioKeys) {
+      assert.ok(Object.hasOwn(messages, key), 'Missing shared/ui-messages.mjs entry for StudioModalV2 key: ' + key);
+      const translated = locale.ui(key, sampleVars);
+      assert.ok(typeof translated === 'string' && translated.trim().length > 0, 'Empty en output for: ' + key);
+      assert.ok(!CJK.test(translated), `StudioModalV2 ui('${key}') leaked CJK in en mode: ${translated}`);
+    }
+
+    // Also render all 3 tabs of StudioModalV2 in English mode and assert zero CJK chrome leakage
+    const loadTs = (rel, mocks) => {
+      const target = path.join(ROOT, rel);
+      const m = new Module(target, module);
+      m.filename = target;
+      m.paths = Module._nodeModulePaths(path.dirname(target));
+      const orig = m.require.bind(m);
+      m.require = name => {
+        if (Object.hasOwn(mocks, name)) return mocks[name];
+        if (name.endsWith('.css')) return {};
+        if (name.startsWith('.')) {
+          const direct = path.resolve(path.dirname(target), name);
+          const resolved = ['.tsx', '.ts', ''].map(ext => direct + ext).find(p => fs.existsSync(p) && fs.statSync(p).isFile());
+          if (resolved) return loadTs(path.relative(ROOT, resolved), mocks);
+        }
+        return orig(name);
+      };
+      m._compile(
+        ts.transpileModule(fs.readFileSync(target, 'utf8'), {
+          compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true, target: ts.ScriptTarget.ES2022 }
+        }).outputText,
+        target
+      );
+      return m.exports;
+    };
+
+    let cursor = 0, slots = [], effects = [];
+    const react = {
+      createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+      Fragment: 'fragment',
+      useRef: v => { const i = cursor++; return slots[i] ?? (slots[i] = { current: v }); },
+      useState: v => {
+        const i = cursor++;
+        if (!slots[i]) slots[i] = { value: typeof v === 'function' ? v() : v };
+        return [slots[i].value, next => { slots[i].value = typeof next === 'function' ? next(slots[i].value) : next; }];
+      },
+      useEffect: (fn, deps) => {
+        const i = cursor++, old = slots[i];
+        if (!old || !deps || deps.some((x, idx) => !Object.is(x, old.deps[idx]))) {
+          slots[i] = { deps, cleanup: old?.cleanup };
+          effects.push(() => { slots[i].cleanup?.(); slots[i].cleanup = fn(); });
+        }
+      }
+    };
+    const render = (comp, props) => {
+      cursor = 0; effects = [];
+      const tree = comp(props);
+      for (const f of effects) f();
+      return tree;
+    };
+    const findAll = (node, pred, out = []) => {
+      if (!node || typeof node !== 'object') return out;
+      if (Array.isArray(node)) { for (const x of node) findAll(x, pred, out); return out; }
+      if (pred(node)) out.push(node);
+      const ch = node.props?.children;
+      if (ch !== undefined) findAll(Array.isArray(ch) ? ch.flat(Infinity) : ch, pred, out);
+      return out;
+    };
+    const collectStrings = (tree, out = []) => {
+      if (typeof tree === 'string' || typeof tree === 'number') out.push(String(tree));
+      else if (tree && typeof tree === 'object') {
+        for (const k of ['aria-label', 'title', 'placeholder']) {
+          if (typeof tree.props?.[k] === 'string') out.push(tree.props[k]);
+        }
+        for (const c of (tree.props?.children ?? []).flat(Infinity)) collectStrings(c, out);
+      }
+      return out;
+    };
+
+    const stateMod = loadTs('src/stage3d/state.ts', {});
+    const spatialMod = loadTs('src/stage3d/spatial-state.ts', {});
+    const studioMod = loadTs('src-v2/components/StudioModalV2.tsx', {
+      react,
+      'lucide-react': new Proxy({}, { get: (_t, k) => String(k) }),
+      '../../shared/ui-locale.mjs': locale,
+      '../shared/studio-provenance.mjs': provenance,
+      '../../src/stage3d/engine': { StageEngine: class {} },
+      '../../src/stage3d/builtin-pose-presets': { applyBuiltin: s => s },
+      '../../src/StudioPoseControls': { StudioPoseControls: () => null }
+    });
+
+    const owner = { libraryId: 'lib1', copyId: 'copy1', projectId: 'proj1', graphId: 'g1' };
+    const studioId = 'studio-1';
+    const scene = spatialMod.enablePeople({ ...stateMod.defaultStage(), subject: { kind: 'builtin', id: 'person' } }, studioId, 'person-1');
+    scene.props = [spatialMod.newProp(studioId, 'OPAQUE_PROP_道具', 'prop-1', 'box', [0, 0.5, 0])];
+    const adapter = {
+      readStudio: async () => ({ owner, studioId, sceneRevision: 1, graphRevision: 1, dirty: false, scene }),
+      applyStudio: async q => ({ owner, studioId, sceneRevision: 2, graphRevision: 1, dirty: false, scene: q.scene }),
+      publishStudioPng: async () => ({ assetId: 'a1', versionId: 'v1' })
+    };
+
+    const props = { owner, studioId, adapter, onClose() {} };
+    let tree = render(studioMod.StudioModalV2, props);
+    await new Promise(r => setTimeout(r, 0));
+    tree = render(studioMod.StudioModalV2, props);
+    // Click prop chip so prop inspector renders in English
+    const propChip = findAll(tree, n => n.type === 'button' && collectStrings(n).join('').includes('OPAQUE_PROP_道具'))[0];
+    assert.ok(propChip, 'Prop chip must render');
+    propChip.props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+
+    const assertNoChromeCjk = (label, t) => {
+      const joined = collectStrings(t).map(s => s.split('OPAQUE_PROP_道具').join('').split('人物01').join('')).join(' | ');
+      assert.ok(!CJK.test(joined), `${label} leaked CJK in English mode: ${joined}`);
+      return joined;
+    };
+
+    const tab1Text = assertNoChromeCjk('StudioModalV2(subject)', tree);
+    assert.ok(tab1Text.includes(locale.ui('产品道具 ({count}/8)', { count: 1 })));
+    assert.ok(tab1Text.includes(locale.ui('缩放')));
+
+    findAll(
+      tree,
+      n => n.type === 'button' && String(n.props?.className ?? '').includes('v2-studio-tab') && collectStrings(n).join('').includes(locale.ui('机位构图'))
+    )[0].props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    const tab2Text = assertNoChromeCjk('StudioModalV2(camera)', tree);
+    assert.ok(tab2Text.includes(locale.ui('目标焦点 {axis}', { axis: 'X' })));
+
+    findAll(
+      tree,
+      n => n.type === 'button' && String(n.props?.className ?? '').includes('v2-studio-tab') && collectStrings(n).join('').includes(locale.ui('灯光背景'))
+    )[0].props.onClick();
+    tree = render(studioMod.StudioModalV2, props);
+    const tab3Text = assertNoChromeCjk('StudioModalV2(lighting)', tree);
+    assert.ok(tab3Text.includes(locale.ui('显示纯色背景')));
+    assert.ok(tab3Text.includes(locale.ui('地面显示')));
+    assert.ok(tab3Text.includes(locale.ui('环境光强度')));
+    assert.ok(tab3Text.includes(locale.ui('主灯锁定朝向主体')));
+  } finally {
+    locale.localeStore.setLanguage(prevLang);
+    global.window = prevWindow;
+  }
+});
