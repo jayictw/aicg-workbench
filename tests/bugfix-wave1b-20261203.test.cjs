@@ -23,7 +23,7 @@ function makePng(tag) {
 
 async function setupProject() {
   const core = await import('../shared/core.mjs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicg-w1b-'));
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'aicg-w1b-'));
   const libDir = path.join(dir, 'lib');
   const repo = new UnifiedRepository(libDir);
   repo.open();

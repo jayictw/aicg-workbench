@@ -34,7 +34,7 @@ test('Wave 1A #4: BytePlus BP.V and BP.I quick-setup with ep-... produce full By
   const { ApiUiService } = require('../desktop/api-ui-service.cjs');
   const byteplusHost = require('../desktop/byteplus-contract-host.cjs');
   const helpers = loadTsModule('src-v2/components/setup-engine-helpers.ts');
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicg-w1a-bp-'));
+  const tmpDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'aicg-w1a-bp-'));
   try {
     const svc = new ApiUiService(path.join(tmpDir, 'settings.json'));
     let seq = 0;
@@ -186,7 +186,7 @@ test('Wave 1A #7: timedNext preserves typed provider transport error codes while
 
 test('Wave 1A #11: CredentialVault.status() does not block behind an in-flight useGemini() call', async () => {
   const { CredentialVault } = require('../desktop/credential-vault.cjs');
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicg-w1a-vault-'));
+  const tmpDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'aicg-w1a-vault-'));
   try {
     const fakeStorage = {
       isAsyncEncryptionAvailable: async () => true,

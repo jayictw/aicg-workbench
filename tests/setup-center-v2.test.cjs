@@ -63,7 +63,7 @@ function loadTsModule(rel, extraMocks = {}) {
 
 function makeTempApiService() {
   const { ApiUiService } = require('../desktop/api-ui-service.cjs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicg-setup-v2-'));
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'aicg-setup-v2-'));
   const file = path.join(dir, 'settings.json');
   const svc = new ApiUiService(file);
   return {

@@ -10,7 +10,7 @@ test('Wave 2 #13: Paid sync image failure keeps DOWNLOAD_PENDING until explicit 
   const { OpenAiAttempt } = require('../desktop/openai-attempt.cjs');
   const { OpenAiProvider } = require('../desktop/openai-provider.cjs');
   const { ConfigRepository } = require('../desktop/api-config.cjs');
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicg-w2-sync-'));
+  const tmpDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'aicg-w2-sync-'));
   try {
     const repo = new ConfigRepository();
     const cfg = repo.update({
@@ -103,7 +103,7 @@ test('Wave 2 #14: BFL flux-3-image IMAGE_REFERENCE omits 4k and enforces 4MP cap
 
 test('Wave 2 #18: UnifiedRepository.backup() skips runtime/agent-dropoff PNG/MP4 files without BACKUP_PATH error', async () => {
   const { UnifiedRepository } = require('../desktop/unified-repository.cjs');
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicg-w2-bk-'));
+  const tmpDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'aicg-w2-bk-'));
   const libRoot = path.join(tmpDir, 'lib');
   const bkDest = path.join(tmpDir, 'backup-out');
   const repo = new UnifiedRepository(libRoot);
