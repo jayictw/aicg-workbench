@@ -2,7 +2,7 @@ import { stageIssues } from './state.mjs';
 function keys(v, allowed) { if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).some(k => !allowed.includes(k)))
     throw Error('SCENE_DRAFT_SCHEMA'); }
 export function validScene(v) {
-    keys(v, ['version', 'ratio', 'subject', 'normalize', 'scale', 'target', 'root', 'pose', 'camera', 'light', 'ambient', 'backdrop', 'people']);
+    keys(v, ['version', 'ratio', 'subject', 'normalize', 'scale', 'target', 'root', 'pose', 'camera', 'light', 'ambient', 'backdrop', 'people', 'props']);
     if (![1, 2, 3].includes(v.version) || typeof v.normalize !== 'boolean' || !Number.isFinite(v.scale) || !Number.isFinite(v.ambient))
         throw Error('SCENE_DRAFT_SCHEMA');
     keys(v.subject, v.subject.kind === 'builtin' ? ['kind', 'id'] : ['kind', 'source', 'id', 'name', 'size', 'modified', ...(v.version === 2 ? ['contentId'] : [])]);

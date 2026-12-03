@@ -1,7 +1,7 @@
 import {stageIssues,type StageSettings} from './state.ts'
 function keys(v:unknown,allowed:string[]){if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!allowed.includes(k)))throw Error('SCENE_DRAFT_SCHEMA')}
 export function validScene(v:StageSettings){
- keys(v,['version','ratio','subject','normalize','scale','target','root','pose','camera','light','ambient','backdrop','people'])
+ keys(v,['version','ratio','subject','normalize','scale','target','root','pose','camera','light','ambient','backdrop','people','props'])
  if(![1,2,3].includes(v.version)||typeof v.normalize!=='boolean'||!Number.isFinite(v.scale)||!Number.isFinite(v.ambient))throw Error('SCENE_DRAFT_SCHEMA')
  keys(v.subject,v.subject.kind==='builtin'?['kind','id']:['kind','source','id','name','size','modified',...(v.version===2?['contentId']:[])])
  if(v.subject.kind==='builtin'){if(!['person','box','cylinder'].includes(v.subject.id))throw Error('SCENE_DRAFT_SUBJECT')}else if(v.subject.kind!=='glb'||!['local','entity'].includes(v.subject.source)||!v.subject.id||typeof v.subject.name!=='string'||!Number.isSafeInteger(v.subject.size)||v.subject.size<0||!Number.isFinite(v.subject.modified))throw Error('SCENE_DRAFT_SUBJECT')

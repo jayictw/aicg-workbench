@@ -1,4 +1,4 @@
-import {spatialIssues,type StudioPeople} from './spatial-state.ts'
+import {spatialIssues,type StudioPeople,type StudioProp} from './spatial-state.ts'
 import { dofIssues } from './dof-state.ts'
 import type { DepthOfField } from './dof-state.ts'
 import { legacyFocalLengthMm, validFocalLength } from './lens-state.ts'
@@ -9,7 +9,7 @@ import type { BackdropSettings } from './background-state.ts'
 export type Vec3 = [number, number, number]
 export type AimMode = 'target' | 'free'
 export type SubjectRef = { kind: 'builtin'; id: 'box' | 'cylinder' | 'person' } | { kind: 'glb'; source: 'local' | 'entity'; id: string; name: string; size: number; modified: number; contentId?: string }
-export type StageSettings = { root?:RootTransform; pose?:Pose; backdrop: BackdropSettings; version: 1|2|3; people?:StudioPeople; ratio: string; subject: SubjectRef; normalize: boolean; scale: number; target: Vec3; camera: { depthOfField?:DepthOfField; focalLengthMm?:number; position: Vec3; rotation: Vec3; aim: AimMode }; light: { position: Vec3; rotation: Vec3; aim: AimMode; power: number }; ambient: number }
+export type StageSettings = { root?:RootTransform; pose?:Pose; backdrop: BackdropSettings; version: 1|2|3; people?:StudioPeople; props?:StudioProp[]; ratio: string; subject: SubjectRef; normalize: boolean; scale: number; target: Vec3; camera: { depthOfField?:DepthOfField; focalLengthMm?:number; position: Vec3; rotation: Vec3; aim: AimMode }; light: { position: Vec3; rotation: Vec3; aim: AimMode; power: number }; ambient: number }
 export const sceneLimits = { fileBytes: 20 * 1024 * 1024, jsonBytes: 2 * 1024 * 1024, nodes: 256, primitives: 128, vertices: 150000, triangles: 150000, accessorBytes: 32 * 1024 * 1024, images: 8, imageBytes: 4 * 1024 * 1024, imageEdge: 2048, imagePixels: 16 * 1024 * 1024, depth: 32 }
 export const defaultStage = (ratio = '1:1'): StageSettings => ({ backdrop: defaultBackdrop(), version: 2, ratio, subject: { kind: 'builtin', id: 'box' }, normalize: true, scale: 1, target: [0, 1, 0], camera: { focalLengthMm:legacyFocalLengthMm, position: [4, 2.8, 5], rotation: [0, 0, 0], aim: 'target' }, light: { position: [3, 4.5, 4], rotation: [0, 0, 0], aim: 'target', power: 240 }, ambient: .35 })
 export const distance = (a: Vec3, b: Vec3) => Math.hypot(...a.map((v, i) => v - b[i]))

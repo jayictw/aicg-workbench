@@ -7,6 +7,7 @@ import {
   Users,
   Move,
   RotateCw,
+  Maximize2,
   Check,
   Download,
   Undo2,
@@ -20,10 +21,14 @@ import {
 import { ui, useUiLocale, uiErrorSummary, uiDetails } from '../../shared/ui-locale.mjs';
 import {
   newPerson,
+  newProp,
   enablePeople,
   spatialContract,
   assertPersonCapacity,
-  type StudioPerson
+  assertPropCapacity,
+  type StudioPerson,
+  type StudioProp,
+  type PropShape
 } from '../../src/stage3d/spatial-state';
 import { StageEngine } from '../../src/stage3d/engine';
 import {
@@ -127,6 +132,7 @@ export function StudioModalV2({
       return null;
     }
   });
+  const [propId, setPropId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab>('subject');
   const [redoId, setRedoId] = useState<string | null>(null);
   const [record, setRecord] = useState<StudioRecord | null>(null);
@@ -135,8 +141,8 @@ export function StudioModalV2({
   const [busy, setBusy] = useState(true);
   const [ready, setReady] = useState(false);
   const [fatal, setFatal] = useState('');
-  const [selected, setSelected] = useState<'camera' | 'light' | 'subject'>('subject');
-  const [mode, setMode] = useState<'translate' | 'rotate'>('rotate');
+  const [selected, setSelected] = useState<'camera' | 'light' | 'subject' | 'prop'>('subject');
+  const [mode, setMode] = useState<'translate' | 'rotate' | 'scale'>('rotate');
   const [publication, setPublication] = useState('');
   const [uncertain, setUncertain] = useState(false);
   const [partial, setPartial] = useState(false);
@@ -187,8 +193,13 @@ export function StudioModalV2({
     setScene(s => {
       const next = f(structuredClone(s));
       const count = next.people?.persons.length ?? 0;
-      if (count > spatialContract.maximumPersons && count >= (s.people?.persons.length ?? 0)) {
+      if (count > spatialContract.maximumPersons && count > (s.people?.persons.length ?? 0)) {
         setStatus(ui('每个摄影棚最多支持 4 个人偶'));
+        return s;
+      }
+      const propCount = next.props?.length ?? 0;
+      if (propCount > spatialContract.maximumProps && propCount > (s.props?.length ?? 0)) {
+        setStatus(ui('每个摄影棚最多支持 8 个产品道具'));
         return s;
       }
       return next;
@@ -222,7 +233,11 @@ export function StudioModalV2({
 
   const unsupported =
     scene.subject.kind !== 'builtin' || scene.backdrop.mode !== 'color' || Boolean(scene.backdrop.lighting);
-  const overCapacity = scene.version === 3 && (scene.people?.persons.length ?? 0) > spatialContract.maximumPersons;
+  const overPersonCapacity =
+    scene.version === 3 && (scene.people?.persons.length ?? 0) > spatialContract.maximumPersons;
+  const overPropCapacity =
+    scene.version === 3 && (scene.props?.length ?? 0) > spatialContract.maximumProps;
+  const overCapacity = overPersonCapacity || overPropCapacity;
   const draft = Boolean(record) && signature(scene) !== signature(record!.scene);
 
   // Keep person selection synced
@@ -232,6 +247,22 @@ export function StudioModalV2({
       setPersonId(ids[0] ?? null);
     }
   }, [scene.people?.persons.map(p => p.id).join('|')]);
+
+  // Keep prop selection synced
+  const propIdsKey = scene.version === 3 ? (scene.props ?? []).map(p => p.id).join('|') : '';
+  useEffect(() => {
+    const ids = propIdsKey ? propIdsKey.split('|') : [];
+    if (propId && !ids.includes(propId)) {
+      setPropId(null);
+      if (selected === 'prop') {
+        setSelected('subject');
+        setMode(m => (m === 'scale' ? 'translate' : m));
+      }
+    } else if (selected === 'prop' && !propId) {
+      setSelected('subject');
+      setMode(m => (m === 'scale' ? 'translate' : m));
+    }
+  }, [scene.version, propIdsKey, propId, selected]);
 
   useEffect(() => {
     try {
@@ -348,7 +379,9 @@ export function StudioModalV2({
       e.update(sceneRef.current, selected, mode);
       e.setEditingLocked(
         editGuard.current.contentLocked ||
-          (sceneRef.current.people?.persons.length ?? 0) > spatialContract.maximumPersons
+          (sceneRef.current.version === 3 &&
+            ((sceneRef.current.people?.persons.length ?? 0) > spatialContract.maximumPersons ||
+              (sceneRef.current.props?.length ?? 0) > spatialContract.maximumProps))
       );
       e.load(undefined, (sceneRef.current.subject as { id: 'person' | 'box' | 'cylinder' }).id)
         .then(r => {
@@ -410,6 +443,7 @@ export function StudioModalV2({
         id => {
           setPersonId(id);
           setSelected('subject');
+          setMode(m => (m === 'scale' ? 'translate' : m));
         },
         (window.canvasAPI as any).studioQaEvidence
           ? (data: any) => {
@@ -430,12 +464,31 @@ export function StudioModalV2({
 
   useEffect(() => {
     useEngine(e =>
+      e.setPropsInteraction(
+        propId,
+        (id, position, rotation, scale) =>
+          change(s => ({
+            ...s,
+            props: (s.props ?? []).map(p => (p.id === id ? { ...p, position, rotation, scale } : p))
+          })),
+        id => {
+          setPropId(id);
+          setPoseEditing(false);
+          setSelected('prop');
+        }
+      )
+    );
+  }, [propId, Boolean(record), ready, scene, selected, mode]);
+
+  useEffect(() => {
+    useEngine(e =>
       e.setPoseEditing(poseEditing && !contentLocked && !overCapacity && selected === 'subject', joint)
     );
   }, [poseEditing, joint, selected, personId, ready, contentLocked, overCapacity]);
 
   async function apply() {
     assertPersonCapacity(sceneRef.current);
+    assertPropCapacity(sceneRef.current);
     if (!record) throw Error(ui('构图尚未加载'));
     const issues = stageIssues(sceneRef.current);
     if (issues.length) throw Error(issues.map((x: string) => ui(x)).join('; '));
@@ -496,8 +549,21 @@ export function StudioModalV2({
     ) {
       return;
     }
-    const invalid = shellRef.current?.querySelector<HTMLInputElement>('input:invalid');
-    if (kind !== 'retry' && invalid) {
+    const invalid =
+      kind !== 'retry'
+        ? Array.from(shellRef.current?.querySelectorAll<HTMLInputElement>('input:invalid') ?? []).find(
+            el =>
+              !el.validity ||
+              el.validity.valueMissing ||
+              el.validity.badInput ||
+              el.validity.rangeUnderflow ||
+              el.validity.rangeOverflow ||
+              el.validity.patternMismatch ||
+              el.validity.tooLong ||
+              el.validity.typeMismatch
+          )
+        : undefined;
+    if (invalid) {
       invalid.reportValidity();
       setStatus(ui('请检查输入的数值范围'));
       return;
@@ -642,6 +708,13 @@ export function StudioModalV2({
     setStatus(checked ? ui('相机已锁定朝向主体') : ui('相机已切换为自由朝向'));
   }
 
+  function lightAim(checked: boolean) {
+    const rotation = engine.current?.orientation('light') ?? scene.light.rotation;
+    change(s => ({ ...s, light: { ...s.light, aim: checked ? 'target' : 'free', rotation } }));
+    setMode('translate');
+    setStatus(checked ? ui('主灯已锁定朝向主体') : ui('主灯已切换为自由朝向'));
+  }
+
   function safeClose() {
     if (locked.current || uncertain || posePending) return;
     draftCallback.current?.(false);
@@ -651,6 +724,8 @@ export function StudioModalV2({
   const root = rootOf(scene);
   const currentPerson =
     scene.version === 3 ? scene.people?.persons.find(p => p.id === personId) ?? null : null;
+  const propsList = scene.version === 3 ? (scene.props ?? []) : [];
+  const currentProp = scene.version === 3 ? propsList.find(p => p.id === propId) ?? null : null;
   const canEditPose =
     scene.version === 3
       ? Boolean(currentPerson)
@@ -680,7 +755,10 @@ export function StudioModalV2({
                 type="button"
                 className={'v2-seg-btn' + (selected === 'subject' ? ' is-active' : '')}
                 disabled={disabledAll}
-                onClick={() => setSelected('subject')}
+                onClick={() => {
+                  setSelected('subject');
+                  setMode(m => (m === 'scale' ? 'translate' : m));
+                }}
               >
                 <User size={12} /> {ui('人物')}
               </button>
@@ -691,6 +769,7 @@ export function StudioModalV2({
                 onClick={() => {
                   setPoseEditing(false);
                   setSelected('camera');
+                  setMode(m => (m === 'scale' ? 'translate' : m));
                 }}
               >
                 <Camera size={12} /> {ui('相机')}
@@ -702,6 +781,7 @@ export function StudioModalV2({
                 onClick={() => {
                   setPoseEditing(false);
                   setSelected('light');
+                  setMode(m => (m === 'scale' ? 'translate' : m));
                 }}
               >
                 <Sun size={12} /> {ui('灯光')}
@@ -723,7 +803,11 @@ export function StudioModalV2({
               <button
                 type="button"
                 className={'v2-seg-btn' + (!poseEditing && mode === 'rotate' ? ' is-active' : '')}
-                disabled={disabledAll || (selected === 'camera' && scene.camera.aim === 'target')}
+                disabled={
+                  disabledAll ||
+                  (selected === 'camera' && scene.camera.aim === 'target') ||
+                  (selected === 'light' && scene.light.aim === 'target')
+                }
                 onClick={() => {
                   setPoseEditing(false);
                   setMode('rotate');
@@ -731,6 +815,20 @@ export function StudioModalV2({
               >
                 <RotateCw size={12} /> {ui('旋转')}
               </button>
+              {selected === 'prop' && (
+                <button
+                  type="button"
+                  className={'v2-seg-btn' + (!poseEditing && mode === 'scale' ? ' is-active' : '')}
+                  disabled={disabledAll}
+                  onClick={() => {
+                    setPoseEditing(false);
+                    setSelected('prop');
+                    setMode('scale');
+                  }}
+                >
+                  <Maximize2 size={12} /> {ui('缩放')}
+                </button>
+              )}
               {canEditPose && (
                 <button
                   type="button"
@@ -738,6 +836,7 @@ export function StudioModalV2({
                   disabled={disabledAll}
                   onClick={() => {
                     setSelected('subject');
+                    setMode(m => (m === 'scale' ? 'translate' : m));
                     setPoseEditing(v => !v);
                     setActiveTab('subject');
                   }}
@@ -797,9 +896,14 @@ export function StudioModalV2({
         {contentLocked && <div className="v2-studio-alert">{ui('当前正在合并成片，摄影棚暂为只读查看。')}</div>}
         {fatal && <div className="v2-studio-alert" role="alert">{uiErrorSummary(fatal, 'STUDIO_VIEW_FAILED')}</div>}
         {unsupported && <div className="v2-studio-alert">{ui('此场景含外部 GLB/HDR 来源，已保留原数据不覆盖。')}</div>}
-        {overCapacity && (
+        {overPersonCapacity && (
           <div className="v2-studio-alert">
             {ui('场景内人物超过 4 人上限，请先删减至 4 人以内后再应用。')}
+          </div>
+        )}
+        {overPropCapacity && (
+          <div className="v2-studio-alert">
+            {ui('场景内道具超过 8 个上限，请先删减至 8 个以内后再应用。')}
           </div>
         )}
 
@@ -918,189 +1022,459 @@ export function StudioModalV2({
                       </label>
                     </div>
                   ) : (
-                    <div className="v2-studio-section">
-                      <div className="v2-studio-section-title">
-                        <span>{ui('人物列表 ({count}/4)', { count: scene.people!.persons.length })}</span>
-                        <button
-                          type="button"
-                          style={{ minHeight: 24, fontSize: 11, padding: '1px 8px' }}
-                          disabled={scene.people!.persons.length >= spatialContract.maximumPersons}
-                          onClick={() => {
-                            const id = 'person-' + crypto.randomUUID();
+                    <>
+                      <div className="v2-studio-section">
+                        <div className="v2-studio-section-title">
+                          <span>{ui('人物列表 ({count}/4)', { count: scene.people!.persons.length })}</span>
+                          <button
+                            type="button"
+                            style={{ minHeight: 24, fontSize: 11, padding: '1px 8px' }}
+                            disabled={scene.people!.persons.length >= spatialContract.maximumPersons}
+                            onClick={() => {
+                              const id = 'person-' + crypto.randomUUID();
+                              change(s => ({
+                                ...s,
+                                people: {
+                                  ...s.people!,
+                                  persons: [
+                                    ...s.people!.persons,
+                                    newPerson(
+                                      studioId,
+                                      ui('人物{n}', { n: String(s.people!.persons.length + 1).padStart(2, '0') }),
+                                      id
+                                    )
+                                  ]
+                                }
+                              }));
+                              setPersonId(id);
+                              setSelected('subject');
+                              setMode(m => (m === 'scale' ? 'translate' : m));
+                            }}
+                          >
+                            <Plus size={12} /> {ui('新增')}
+                          </button>
+                        </div>
+
+                        <div className="v2-chip-grid">
+                          {scene.people!.persons.map((p, idx) => (
+                            <button
+                              type="button"
+                              key={p.id}
+                              className={'v2-chip' + (personId === p.id ? ' is-active' : '')}
+                              onClick={() => {
+                                setPersonId(p.id);
+                                setSelected('subject');
+                                setMode(m => (m === 'scale' ? 'translate' : m));
+                              }}
+                            >
+                              {idx + 1}. {p.name}
+                            </button>
+                          ))}
+                        </div>
+
+                        {currentPerson && (() => {
+                          const updateP = (patch: Partial<StudioPerson>) =>
                             change(s => ({
                               ...s,
                               people: {
                                 ...s.people!,
-                                persons: [
-                                  ...s.people!.persons,
-                                  newPerson(
-                                    studioId,
-                                    ui('人物{n}', { n: String(s.people!.persons.length + 1).padStart(2, '0') }),
-                                    id
-                                  )
-                                ]
+                                persons: s.people!.persons.map(p =>
+                                  p.id === currentPerson.id ? { ...p, ...patch } : p
+                                )
                               }
                             }));
-                            setPersonId(id);
-                            setSelected('subject');
-                          }}
-                        >
-                          <Plus size={12} /> {ui('新增')}
-                        </button>
+                          return (
+                            <>
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'end' }}>
+                                <label className="v2-studio-field">
+                                  <span>{ui('名称')}</span>
+                                  <input
+                                    value={currentPerson.name}
+                                    required
+                                    maxLength={160}
+                                    onChange={e => updateP({ name: e.target.value })}
+                                  />
+                                </label>
+                                <input
+                                  type="color"
+                                  aria-label={ui('人物标记色')}
+                                  style={{ width: 34, height: 34, padding: 2 }}
+                                  value={currentPerson.color}
+                                  onChange={e => updateP({ color: e.target.value })}
+                                />
+                              </div>
+
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <button
+                                  type="button"
+                                  style={{ flex: 1, fontSize: 11.5 }}
+                                  disabled={scene.people!.persons.length >= spatialContract.maximumPersons}
+                                  onClick={() => {
+                                    const id = 'person-' + crypto.randomUUID();
+                                    change(s => ({
+                                      ...s,
+                                      people: {
+                                        ...s.people!,
+                                        persons: [...s.people!.persons, { ...structuredClone(currentPerson), id }]
+                                      }
+                                    }));
+                                    setPersonId(id);
+                                    setSelected('subject');
+                                    setMode(m => (m === 'scale' ? 'translate' : m));
+                                  }}
+                                >
+                                  <Copy size={12} /> {ui('复制')}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="v2-danger"
+                                  style={{ flex: 1, fontSize: 11.5 }}
+                                  onClick={() => {
+                                    change(s => ({
+                                      ...s,
+                                      people: {
+                                        ...s.people!,
+                                        persons: s.people!.persons.filter(p => p.id !== currentPerson.id)
+                                      }
+                                    }));
+                                    setPersonId(null);
+                                  }}
+                                >
+                                  <Trash2 size={12} /> {ui('删除')}
+                                </button>
+                              </div>
+
+                              <details>
+                                <summary className="v2-muted" style={{ cursor: 'pointer', fontSize: 11.5 }}>
+                                  {ui('精确坐标与参考图记录')}
+                                </summary>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                                  <div className="v2-studio-xyz">
+                                    {(['X', 'Y', 'Z'] as const).map((axis, i) => (
+                                      <label key={axis}>
+                                        {ui('位置 {axis}', { axis })}
+                                        <input
+                                          type="number"
+                                          step="0.1"
+                                          value={Number(currentPerson.root.position[i].toFixed(2))}
+                                          onChange={e => {
+                                            const n = e.target.valueAsNumber;
+                                            if (Number.isFinite(n)) {
+                                              const pos = [...currentPerson.root.position] as Vec3;
+                                              pos[i] = n;
+                                              updateP({ root: { ...currentPerson.root, position: pos } });
+                                            }
+                                          }}
+                                        />
+                                      </label>
+                                    ))}
+                                  </div>
+                                  <label className="v2-studio-field">
+                                    <span>{ui('关联画布参考图（仅记录）')}</span>
+                                    <select
+                                      value={
+                                        currentPerson.materialRef
+                                          ? `${currentPerson.materialRef.assetNodeId}|${currentPerson.materialRef.mediaVersionId}`
+                                          : ''
+                                      }
+                                      onChange={e => {
+                                        const ref = record?.personMaterials?.find(
+                                          m => `${m.assetNodeId}|${m.mediaVersionId}` === e.target.value
+                                        );
+                                        updateP({
+                                          materialRef: ref
+                                            ? {
+                                                assetNodeId: ref.assetNodeId,
+                                                mediaVersionId: ref.mediaVersionId,
+                                                sha256: ref.sha256
+                                              }
+                                            : null
+                                        });
+                                      }}
+                                    >
+                                      <option value="">{ui('不绑定参考图')}</option>
+                                      {record?.personMaterials?.map(m => (
+                                        <option
+                                          key={`${m.assetNodeId}|${m.mediaVersionId}`}
+                                          value={`${m.assetNodeId}|${m.mediaVersionId}`}
+                                          disabled={!m.available}
+                                        >
+                                          {m.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                </div>
+                              </details>
+                            </>
+                          );
+                        })()}
                       </div>
 
-                      <div className="v2-chip-grid">
-                        {scene.people!.persons.map((p, idx) => (
+                      <div className="v2-studio-section">
+                        <div className="v2-studio-section-title">
+                          <span>{ui('产品道具 ({count}/8)', { count: propsList.length })}</span>
                           <button
                             type="button"
-                            key={p.id}
-                            className={'v2-chip' + (personId === p.id ? ' is-active' : '')}
+                            style={{ minHeight: 24, fontSize: 11, padding: '1px 8px' }}
+                            disabled={propsList.length >= spatialContract.maximumProps}
                             onClick={() => {
-                              setPersonId(p.id);
-                              setSelected('subject');
+                              const id = 'prop-' + crypto.randomUUID();
+                              change(s => ({
+                                ...s,
+                                props: [
+                                  ...(s.props ?? []),
+                                  newProp(
+                                    studioId,
+                                    ui('道具{n}', { n: String((s.props?.length ?? 0) + 1).padStart(2, '0') }),
+                                    id,
+                                    'box',
+                                    [0, 0.5, 0]
+                                  )
+                                ]
+                              }));
+                              setPropId(id);
+                              setPoseEditing(false);
+                              setSelected('prop');
+                              setMode('translate');
                             }}
                           >
-                            {idx + 1}. {p.name}
+                            <Plus size={12} /> {ui('添加道具')}
                           </button>
-                        ))}
-                      </div>
+                        </div>
 
-                      {currentPerson && (() => {
-                        const updateP = (patch: Partial<StudioPerson>) =>
-                          change(s => ({
-                            ...s,
-                            people: {
-                              ...s.people!,
-                              persons: s.people!.persons.map(p =>
-                                p.id === currentPerson.id ? { ...p, ...patch } : p
+                        {propsList.length > 0 && (
+                          <div className="v2-chip-grid">
+                            {propsList.map((p, idx) => (
+                              <button
+                                type="button"
+                                key={p.id}
+                                className={'v2-chip' + (selected === 'prop' && propId === p.id ? ' is-active' : '')}
+                                onClick={() => {
+                                  setPropId(p.id);
+                                  setPoseEditing(false);
+                                  setSelected('prop');
+                                }}
+                              >
+                                {idx + 1}. {p.name}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {currentProp && (() => {
+                          const updateProp = (patch: Partial<StudioProp>) =>
+                            change(s => ({
+                              ...s,
+                              props: (s.props ?? []).map(p =>
+                                p.id === currentProp.id ? { ...p, ...patch } : p
                               )
-                            }
-                          }));
-                        return (
-                          <>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'end' }}>
-                              <label className="v2-studio-field">
-                                <span>{ui('名称')}</span>
-                                <input
-                                  value={currentPerson.name}
-                                  required
-                                  maxLength={160}
-                                  onChange={e => updateP({ name: e.target.value })}
-                                />
-                              </label>
-                              <input
-                                type="color"
-                                aria-label={ui('人物标记色')}
-                                style={{ width: 34, height: 34, padding: 2 }}
-                                value={currentPerson.color}
-                                onChange={e => updateP({ color: e.target.value })}
-                              />
-                            </div>
-
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              <button
-                                type="button"
-                                style={{ flex: 1, fontSize: 11.5 }}
-                                disabled={scene.people!.persons.length >= spatialContract.maximumPersons}
-                                onClick={() => {
-                                  const id = 'person-' + crypto.randomUUID();
-                                  change(s => ({
-                                    ...s,
-                                    people: {
-                                      ...s.people!,
-                                      persons: [...s.people!.persons, { ...structuredClone(currentPerson), id }]
-                                    }
-                                  }));
-                                  setPersonId(id);
-                                }}
-                              >
-                                <Copy size={12} /> {ui('复制')}
-                              </button>
-                              <button
-                                type="button"
-                                className="v2-danger"
-                                style={{ flex: 1, fontSize: 11.5 }}
-                                onClick={() => {
-                                  change(s => ({
-                                    ...s,
-                                    people: {
-                                      ...s.people!,
-                                      persons: s.people!.persons.filter(p => p.id !== currentPerson.id)
-                                    }
-                                  }));
-                                  setPersonId(null);
-                                }}
-                              >
-                                <Trash2 size={12} /> {ui('删除')}
-                              </button>
-                            </div>
-
-                            <details>
-                              <summary className="v2-muted" style={{ cursor: 'pointer', fontSize: 11.5 }}>
-                                {ui('精确坐标与参考图记录')}
-                              </summary>
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
-                                <div className="v2-studio-xyz">
-                                  {(['X', 'Y', 'Z'] as const).map((axis, i) => (
-                                    <label key={axis}>
-                                      {ui('位置 {axis}', { axis })}
-                                      <input
-                                        type="number"
-                                        step="0.1"
-                                        value={Number(currentPerson.root.position[i].toFixed(2))}
-                                        onChange={e => {
-                                          const n = e.target.valueAsNumber;
-                                          if (Number.isFinite(n)) {
-                                            const pos = [...currentPerson.root.position] as Vec3;
-                                            pos[i] = n;
-                                            updateP({ root: { ...currentPerson.root, position: pos } });
-                                          }
-                                        }}
-                                      />
-                                    </label>
-                                  ))}
-                                </div>
+                            }));
+                          const shapes: readonly { id: PropShape; label: string }[] = [
+                            { id: 'box', label: ui('方盒') },
+                            { id: 'cylinder', label: ui('圆柱') },
+                            { id: 'sphere', label: ui('球体') }
+                          ];
+                          return (
+                            <>
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'end' }}>
                                 <label className="v2-studio-field">
-                                  <span>{ui('关联画布参考图（仅记录）')}</span>
-                                  <select
-                                    value={
-                                      currentPerson.materialRef
-                                        ? `${currentPerson.materialRef.assetNodeId}|${currentPerson.materialRef.mediaVersionId}`
-                                        : ''
-                                    }
-                                    onChange={e => {
-                                      const ref = record?.personMaterials?.find(
-                                        m => `${m.assetNodeId}|${m.mediaVersionId}` === e.target.value
-                                      );
-                                      updateP({
-                                        materialRef: ref
-                                          ? {
-                                              assetNodeId: ref.assetNodeId,
-                                              mediaVersionId: ref.mediaVersionId,
-                                              sha256: ref.sha256
-                                            }
-                                          : null
-                                      });
-                                    }}
-                                  >
-                                    <option value="">{ui('不绑定参考图')}</option>
-                                    {record?.personMaterials?.map(m => (
-                                      <option
-                                        key={`${m.assetNodeId}|${m.mediaVersionId}`}
-                                        value={`${m.assetNodeId}|${m.mediaVersionId}`}
-                                        disabled={!m.available}
-                                      >
-                                        {m.name}
-                                      </option>
-                                    ))}
-                                  </select>
+                                  <span>{ui('名称')}</span>
+                                  <input
+                                    value={currentProp.name}
+                                    required
+                                    maxLength={160}
+                                    onChange={e => updateProp({ name: e.target.value })}
+                                  />
                                 </label>
+                                <input
+                                  type="color"
+                                  aria-label={ui('道具标记色')}
+                                  style={{ width: 34, height: 34, padding: 2 }}
+                                  value={currentProp.color}
+                                  onChange={e => updateProp({ color: e.target.value })}
+                                />
                               </div>
-                            </details>
-                          </>
-                        );
-                      })()}
-                    </div>
+
+                              <div className="v2-chip-grid" aria-label={ui('道具形状')}>
+                                {shapes.map(sh => (
+                                  <button
+                                    type="button"
+                                    key={sh.id}
+                                    className={'v2-chip' + (currentProp.shape === sh.id ? ' is-active' : '')}
+                                    onClick={() => updateProp({ shape: sh.id })}
+                                  >
+                                    {sh.label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className={'v2-chip' + (selected === 'prop' && mode === 'translate' ? ' is-active' : '')}
+                                  style={{ flex: 1, fontSize: 11.5 }}
+                                  onClick={() => {
+                                    setSelected('prop');
+                                    setPoseEditing(false);
+                                    setMode('translate');
+                                  }}
+                                >
+                                  <Move size={12} /> {ui('移动')}
+                                </button>
+                                <button
+                                  type="button"
+                                  className={'v2-chip' + (selected === 'prop' && mode === 'rotate' ? ' is-active' : '')}
+                                  style={{ flex: 1, fontSize: 11.5 }}
+                                  onClick={() => {
+                                    setSelected('prop');
+                                    setPoseEditing(false);
+                                    setMode('rotate');
+                                  }}
+                                >
+                                  <RotateCw size={12} /> {ui('旋转')}
+                                </button>
+                                <button
+                                  type="button"
+                                  className={'v2-chip' + (selected === 'prop' && mode === 'scale' ? ' is-active' : '')}
+                                  style={{ flex: 1, fontSize: 11.5 }}
+                                  onClick={() => {
+                                    setSelected('prop');
+                                    setPoseEditing(false);
+                                    setMode('scale');
+                                  }}
+                                >
+                                  <Maximize2 size={12} /> {ui('缩放')}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="v2-danger"
+                                  style={{ fontSize: 11.5 }}
+                                  onClick={() => {
+                                    change(s => ({
+                                      ...s,
+                                      props: (s.props ?? []).filter(p => p.id !== currentProp.id)
+                                    }));
+                                    setPropId(null);
+                                    setSelected('subject');
+                                    setMode(m => (m === 'scale' ? 'translate' : m));
+                                  }}
+                                >
+                                  <Trash2 size={12} /> {ui('删除')}
+                                </button>
+                              </div>
+
+                              <details>
+                                <summary className="v2-muted" style={{ cursor: 'pointer', fontSize: 11.5 }}>
+                                  {ui('精确变换与产品参考图')}
+                                </summary>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                                  <div className="v2-studio-xyz">
+                                    {(['X', 'Y', 'Z'] as const).map((axis, i) => (
+                                      <label key={axis}>
+                                        {ui('位置 {axis}', { axis })}
+                                        <input
+                                          type="number"
+                                          step="any"
+                                          value={Number(currentProp.position[i].toFixed(2))}
+                                          onChange={e => {
+                                            const n = e.target.valueAsNumber;
+                                            if (Number.isFinite(n)) {
+                                              const pos = [...currentProp.position] as Vec3;
+                                              pos[i] = n;
+                                              updateProp({ position: pos });
+                                            }
+                                          }}
+                                        />
+                                      </label>
+                                    ))}
+                                  </div>
+                                  <div className="v2-studio-xyz">
+                                    {(['X', 'Y', 'Z'] as const).map((axis, i) => (
+                                      <label key={axis}>
+                                        {ui('旋转 {axis}', { axis })}
+                                        <input
+                                          type="number"
+                                          min={-360}
+                                          max={360}
+                                          step="any"
+                                          value={Number(currentProp.rotation[i].toFixed(1))}
+                                          onChange={e => {
+                                            const n = e.target.valueAsNumber;
+                                            if (Number.isFinite(n) && n >= -360 && n <= 360) {
+                                              const rot = [...currentProp.rotation] as Vec3;
+                                              rot[i] = n;
+                                              updateProp({ rotation: rot });
+                                            }
+                                          }}
+                                        />
+                                      </label>
+                                    ))}
+                                  </div>
+                                  <div className="v2-studio-xyz">
+                                    {(['X', 'Y', 'Z'] as const).map((axis, i) => (
+                                      <label key={axis}>
+                                        {ui('缩放 {axis}', { axis })}
+                                        <input
+                                          type="number"
+                                          min={0.01}
+                                          max={20}
+                                          step="any"
+                                          value={Number(currentProp.scale[i].toFixed(2))}
+                                          onChange={e => {
+                                            const n = e.target.valueAsNumber;
+                                            if (Number.isFinite(n) && n >= 0.01 && n <= 20) {
+                                              const sc = [...currentProp.scale] as Vec3;
+                                              sc[i] = n;
+                                              updateProp({ scale: sc });
+                                            }
+                                          }}
+                                        />
+                                      </label>
+                                    ))}
+                                  </div>
+                                  <label className="v2-studio-field">
+                                    <span>{ui('关联产品参考图（仅记录）')}</span>
+                                    <select
+                                      value={
+                                        currentProp.materialRef
+                                          ? `${currentProp.materialRef.assetNodeId}|${currentProp.materialRef.mediaVersionId}`
+                                          : ''
+                                      }
+                                      onChange={e => {
+                                        const ref = record?.personMaterials?.find(
+                                          m => `${m.assetNodeId}|${m.mediaVersionId}` === e.target.value
+                                        );
+                                        updateProp({
+                                          materialRef: ref
+                                            ? {
+                                                assetNodeId: ref.assetNodeId,
+                                                mediaVersionId: ref.mediaVersionId,
+                                                sha256: ref.sha256
+                                              }
+                                            : null
+                                        });
+                                      }}
+                                    >
+                                      <option value="">{ui('不绑定参考图')}</option>
+                                      {record?.personMaterials?.map(m => (
+                                        <option
+                                          key={`${m.assetNodeId}|${m.mediaVersionId}`}
+                                          value={`${m.assetNodeId}|${m.mediaVersionId}`}
+                                          disabled={!m.available}
+                                        >
+                                          {m.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                </div>
+                              </details>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    </>
                   )}
 
                   {canEditPose && (
@@ -1116,6 +1490,7 @@ export function StudioModalV2({
                         editing={poseEditing}
                         onEditing={v => {
                           setSelected('subject');
+                          setMode(m => (m === 'scale' ? 'translate' : m));
                           setPoseEditing(v);
                         }}
                         disabled={busy || contentLocked || Boolean(fatal) || overCapacity}
@@ -1226,6 +1601,28 @@ export function StudioModalV2({
                             </label>
                           ))}
                         </div>
+                        <div className="v2-studio-xyz">
+                          {(['X', 'Y', 'Z'] as const).map((axis, i) => (
+                            <label key={axis}>
+                              {ui('目标焦点 {axis}', { axis })}
+                              <input
+                                type="number"
+                                step="any"
+                                value={Number(scene.target[i].toFixed(2))}
+                                onChange={e => {
+                                  const n = e.target.valueAsNumber;
+                                  if (Number.isFinite(n)) {
+                                    change(s => {
+                                      const target = [...s.target] as Vec3;
+                                      target[i] = n;
+                                      return { ...s, target };
+                                    });
+                                  }
+                                }}
+                              />
+                            </label>
+                          ))}
+                        </div>
                         {scene.camera.aim === 'free' && (
                           <div className="v2-studio-xyz">
                             {(['X', 'Y', 'Z'] as const).map((axis, i) => (
@@ -1284,6 +1681,26 @@ export function StudioModalV2({
                         />
                       ))}
                     </div>
+                    <label className="v2-studio-toggle">
+                      <span>{ui('显示纯色背景')}</span>
+                      <input
+                        type="checkbox"
+                        checked={scene.backdrop.show}
+                        onChange={e =>
+                          change(s => ({ ...s, backdrop: { ...s.backdrop, show: e.target.checked } }))
+                        }
+                      />
+                    </label>
+                    <label className="v2-studio-toggle">
+                      <span>{ui('地面显示')}</span>
+                      <input
+                        type="checkbox"
+                        checked={scene.backdrop.ground}
+                        onChange={e =>
+                          change(s => ({ ...s, backdrop: { ...s.backdrop, ground: e.target.checked } }))
+                        }
+                      />
+                    </label>
                   </div>
 
                   <div className="v2-studio-section">
@@ -1302,6 +1719,30 @@ export function StudioModalV2({
                         change(s => ({ ...s, light: { ...s.light, power: Number(e.target.value) } }))
                       }
                     />
+                    <div className="v2-studio-section-title">
+                      <span>{ui('环境光强度')}</span>
+                      <span className="v2-muted">{scene.ambient.toFixed(2)}</span>
+                    </div>
+                    <input
+                      className="v2-studio-range"
+                      type="range"
+                      min={0}
+                      max={2}
+                      step={0.05}
+                      value={scene.ambient}
+                      onChange={e => {
+                        const n = Number(e.target.value);
+                        if (Number.isFinite(n)) change(s => ({ ...s, ambient: n }));
+                      }}
+                    />
+                    <label className="v2-studio-toggle">
+                      <span>{ui('主灯锁定朝向主体')}</span>
+                      <input
+                        type="checkbox"
+                        checked={scene.light.aim === 'target'}
+                        onChange={e => lightAim(e.target.checked)}
+                      />
+                    </label>
                     <button
                       type="button"
                       style={{ fontSize: 12 }}

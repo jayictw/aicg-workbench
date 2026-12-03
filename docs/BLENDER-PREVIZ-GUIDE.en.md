@@ -1,6 +1,6 @@
 # Blender 3D Previz & Video-Reference Collaboration Guide (Optional Extension)
 
-AICG Workbench includes a lightweight **3D Studio v2** for static posing and framing. Whenever you need **camera movement, multi-character blocking animation, or complex spatial occlusion previz**, use this decoupled **AICG ↔ AI Assistant ↔ Blender** workflow without bloating the desktop workbench with an embedded 3D animation engine.
+AICG Workbench includes a lightweight, zero-install **3D Studio v2** for low-VRAM static staging (up to 4 articulated 15-joint mannequins, up to 8 built-in `box`/`cylinder`/`sphere` 3D product props with non-uniform scale, single key spotlight + ambient light, solid-color backdrop, and camera framing—all controllable and conditionally undoable via MCP). Whenever you need **camera movement, multi-character blocking animation, or complex spatial occlusion previz**, use this decoupled **AICG ↔ AI Assistant ↔ Blender** workflow without bloating the desktop workbench with an embedded 3D animation engine.
 
 > **100% Optional**: Leaving Blender uninstalled never blocks Workbench startup, core canvas editing, static 3D Studio, or installation integrity checks.
 
