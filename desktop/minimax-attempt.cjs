@@ -55,7 +55,7 @@ class MiniMaxAttempt{
  async acceptResult(operationId,r){
   const a=this.withJournal(()=>this.journal.query(operationId));if(a.result)return;if(['failed','cancelled','incomplete','requires_action','requires_continuation'].includes(r.remoteStatus)){this.change(operationId,{state:'failed',downloadPending:false});return;}
   if(r.hasOutput){try{const result=await this.provider.download(a.taskId,path.join(this.root,'results'),a.plan.mediaKind,{...a.plan.summary.parameters,...(['FIRST_FRAME','FIRST_LAST_FRAME'].includes(a.plan.summary.mode)?{inputAspectRatio:a.plan.summary.images[0].width/a.plan.summary.images[0].height}:{})});this.change(operationId,{state:'succeeded',result,downloadPending:false});}
-   catch(e){if(this.journal.failed)throw e;this.change(operationId,{downloadPending:true,diagnostics:{...a.diagnostics,...this.error(e),httpStatus:a.diagnostics?.httpStatus??null,requestId:a.diagnostics?.requestId??null}});}}
+   catch(e){if(this.journal.failed)throw e;const err=this.error(e);this.change(operationId,{downloadPending:true,diagnostics:{...a.diagnostics,...err,httpStatus:err.httpStatus??a.diagnostics?.httpStatus??null,requestId:err.requestId??a.diagnostics?.requestId??null}});}}
  }
  view(a){
   const status=a.result?'COMPLETED':a.state==='cancelled-before-send'?'CANCELLED':a.downloadPending?'DOWNLOAD_PENDING':a.state==='queued'?'ACCEPTED':a.state==='failed'?'FAILED':a.state==='succeeded'?'COMPLETED':'SUBMISSION_UNKNOWN';
@@ -78,6 +78,15 @@ class MiniMaxAttempt{
   try{let remote;try{remote=await this.provider.query(a.taskId,a.plan.summary);}catch(e){this.change(operationId,{diagnostics:{...a.diagnostics,...this.error(e)}});return this.view(this.journal.query(operationId));}
    this.change(operationId,{state:remote.remoteStatus==='pending'?'queued':a.state,remoteStatus:remote.remoteStatus,diagnostics:remote,updatedAt:Date.now()});await this.acceptResult(operationId,remote);return this.view(this.journal.query(operationId));
   }finally{this.activeTasks.delete(key);}
+ }
+ dismissSyncDownload(operationId,config,context){
+  const a=this.withJournal(()=>this.journal.query(operationId));if(a.state==='not-found')fail('MINIMAX_OPERATION_MISSING');
+  if(['libraryId','projectId','graphId','nodeId'].some(k=>a.owner[k]!==context?.owner?.[k]))fail('MINIMAX_RECOVERY_SCOPE');
+  const c=config.connections.find(c=>c.connectionId===a.plan.summary.connectionId),p=config.providers.find(p=>p.providerId===c?.providerId);
+  if(!c||c.archivedAt||canonical(scope(c))!==canonical(a.plan.connectionScope)||p?.kind!=='ORIGINAL'||p.archivedAt)fail('MINIMAX_RECOVERY_SCOPE');
+  if(a.plan.mediaKind!=='IMAGE'||!a.downloadPending||a.result||a.state!=='queued')fail('SYNC_DISMISS_NOT_ALLOWED');
+  const row=this.change(operationId,{state:'failed',downloadPending:false,updatedAt:Date.now()});
+  return this.view(row);
  }
 }
 module.exports={MiniMaxAttempt};

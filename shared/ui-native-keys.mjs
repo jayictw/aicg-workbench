@@ -214,5 +214,6 @@ export const nativeMessageKeys=[
   "錯誤詳情",
   "Interface language",
   "Language",
-  "Native dialogs could not switch language. Current input is preserved."
+  "Native dialogs could not switch language. Current input is preserved.",
+  "Diagnostics"
 ];

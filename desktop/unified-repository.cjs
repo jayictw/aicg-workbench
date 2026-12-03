@@ -490,6 +490,7 @@ class UnifiedRepository {
       fileIO(path.join(this.root, 'library.json'), {}, path.join(dest, 'library.json'));
       const copy = (src, rel) => {
         boundary(src);
+        if (rel === 'runtime/agent-dropoff' || rel.startsWith('runtime/agent-dropoff/')) return;
         const st = fs.lstatSync(src);
         if (!st.isDirectory() && rel.startsWith('media/') && !/^[a-f0-9]{64}\.bin$/.test(path.basename(src))) return;
         if (!st.isDirectory() && /\.(?:lock|claim|tmp|part)$|\.partial\.mp4$/.test(src)) return;

@@ -17,7 +17,16 @@ import {
 } from 'lucide-react';
 import { ui, useUiLocale, sanitizeUiDetails } from '../../shared/ui-locale.mjs';
 import { LanguageSwitch } from '../../src/LanguageSwitch.mjs';
-import { api, unwrap, uid, type Any } from '../api';
+import { api, unwrap, uid, copyText, type Any } from '../api';
+import {
+  ENGINE_CARDS,
+  BYTEPLUS_ENDPOINT_RE,
+  buildQuickModelChangeSet,
+  configuredRecommendationKeys,
+  findReusableConnection,
+  summarizeEngineConnections,
+  type EnginePreset
+} from './setup-engine-helpers';
 
 type SetupTab = 'engines' | 'agent' | 'general';
 
@@ -34,84 +43,6 @@ type SetupCenterModalProps = {
   onBytePlusConnect: () => void;
   onNotify: (msg: string, error?: boolean) => void;
 };
-
-type EnginePreset = {
-  id: string;
-  name: string;
-  desc: string;
-  platformIds: string[];
-  recommendedModels: { wireId: string; label: string; mediaKind: 'VIDEO' | 'IMAGE'; platformId: string }[];
-  isLocal?: boolean;
-};
-
-const ENGINE_CARDS: EnginePreset[] = [
-  {
-    id: 'gemini',
-    name: 'Google Gemini',
-    desc: '支持文生图、首帧/首尾帧/多参考图生视频，速度快、理解准确。',
-    platformIds: ['G.O', 'G.I'],
-    recommendedModels: [
-      { wireId: 'gemini-omni-1.2-flash', label: 'Gemini 1.2 视频（首帧/多图/15s）', mediaKind: 'VIDEO', platformId: 'G.O' },
-      { wireId: 'gemini-3.1-flash-image', label: 'Gemini 3.1 生图', mediaKind: 'IMAGE', platformId: 'G.I' }
-    ]
-  },
-  {
-    id: 'byteplus',
-    name: '即梦 / BytePlus',
-    desc: 'Seedance 2.5 视频与 Seedream 高清生图，适合影视分镜与参考视频。',
-    platformIds: ['BP.V', 'BP.I'],
-    recommendedModels: [
-      { wireId: 'seedance-2-5', label: 'Seedance 2.5 视频（需填 Endpoint/Model ID）', mediaKind: 'VIDEO', platformId: 'BP.V' },
-      { wireId: 'seedream-4-0', label: 'Seedream 生图', mediaKind: 'IMAGE', platformId: 'BP.I' }
-    ]
-  },
-  {
-    id: 'kling',
-    name: '可灵 Kling',
-    desc: '人物动作自然连贯，电影运镜表现稳定。',
-    platformIds: ['K'],
-    recommendedModels: [
-      { wireId: 'kling-3.0', label: 'Kling 3.0 视频', mediaKind: 'VIDEO', platformId: 'K' },
-      { wireId: 'kling-v3', label: 'Kling V3 生图', mediaKind: 'IMAGE', platformId: 'K' }
-    ]
-  },
-  {
-    id: 'runway',
-    name: 'Runway',
-    desc: '广告级光影质感与首帧运镜控制。',
-    platformIds: ['R'],
-    recommendedModels: [
-      { wireId: 'gen4.5', label: 'Gen-4.5 视频', mediaKind: 'VIDEO', platformId: 'R' },
-      { wireId: 'gen4_image', label: 'Gen-4 生图', mediaKind: 'IMAGE', platformId: 'R' }
-    ]
-  },
-  {
-    id: 'openai',
-    name: 'OpenAI',
-    desc: '高质量文字生图与图文参考编辑。',
-    platformIds: ['O.I'],
-    recommendedModels: [
-      { wireId: 'gpt-image-2.6-flare', label: 'GPT Image 生图', mediaKind: 'IMAGE', platformId: 'O.I' }
-    ]
-  },
-  {
-    id: 'wan',
-    name: '阿里云百炼 Wan',
-    desc: '通义万相 3.0 视频生成，支持首帧与多参考图。',
-    platformIds: ['A.V'],
-    recommendedModels: [
-      { wireId: 'wan3.0-video', label: 'Wan 3.0 视频', mediaKind: 'VIDEO', platformId: 'A.V' }
-    ]
-  },
-  {
-    id: 'sd_local',
-    name: '本地 Stable Diffusion',
-    desc: '直连本机 WebUI（127.0.0.1:7860），无需密钥、免费本地出图。',
-    platformIds: ['SD_LOCAL'],
-    isLocal: true,
-    recommendedModels: []
-  }
-];
 
 export function SetupCenterModal({
   open,
@@ -135,9 +66,12 @@ export function SetupCenterModal({
   const [mediaKind, setMediaKind] = useState<'VIDEO' | 'IMAGE'>('VIDEO');
   const [regionVar, setRegionVar] = useState('');
   const [workspaceVar, setWorkspaceVar] = useState('');
+  const [projectVar, setProjectVar] = useState('');
   const [sdUrl, setSdUrl] = useState('http://127.0.0.1:7860');
   const [sdModels, setSdModels] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [modalNotice, setModalNotice] = useState<{ text: string; error: boolean } | null>(null);
 
   // Agent tab state
   const [mcpInfo, setMcpInfo] = useState<Any | null>(null);
@@ -175,14 +109,29 @@ export function SetupCenterModal({
       setSnapshot(s);
       setCredStates(creds ?? []);
       setMcpInfo(mcp);
-    } catch {}
+    } catch (e: any) {
+      setModalNotice({ text: ui(e?.message ?? '读取本机配置失败，请点击刷新重试'), error: true });
+    }
   };
 
   useEffect(() => {
     if (!open) return;
     setAddingEngine(null);
     setMcpConfigJson(null);
+    setFormError(null);
+    setModalNotice(null);
     void loadData();
+    const offCred = api.onCredentialStatusUpdated?.(() => {
+      void loadData();
+    });
+    const onFocus = () => {
+      void loadData();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      offCred?.();
+      window.removeEventListener('focus', onFocus);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -196,25 +145,53 @@ export function SetupCenterModal({
   const routings: Any[] = snapshot?.config?.routings ?? [];
   const models: Any[] = snapshot?.config?.models ?? [];
 
-  function connectionsForEngine(eng: EnginePreset) {
-    const platProtocols = new Set(
-      (snapshot?.platforms ?? [])
-        .filter((p: Any) => eng.platformIds.includes(p.id))
-        .map((p: Any) => p.protocolId)
-    );
-    return connections.filter(c => platProtocols.has(c.protocolId));
+  function formatSetupError(e: any): string {
+    if (e?.code === 'PLATFORM_VARIABLE_MISSING' && Array.isArray(e.missing)) {
+      const names = e.missing.map((k: string) =>
+        k === 'workspace'
+          ? ui('业务空间 ID（Workspace ID）')
+          : k === 'region'
+            ? ui('服务地区')
+            : k === 'project'
+              ? ui('项目 ID')
+              : k
+      );
+      return ui('请先补充必填项：{fields}', { fields: names.join(' / ') });
+    }
+    if (e?.code === 'MODEL_ALREADY_EXISTS') {
+      return ui('模型「{model}」已存在于当前连接中，无需重复添加。', { model: e.wireId || wireId.trim() });
+    }
+    if (e?.code === 'BP_ENDPOINT_ID_INVALID') {
+      return ui('BytePlus 需要以 ep- 开头的 ModelArk Endpoint ID（例如 ep-2026xxxx-xxxx）');
+    }
+    const codeMsg = e?.code ? snapshot?.messages?.[e.code] : null;
+    if (typeof codeMsg === 'string' && codeMsg.trim()) return ui(codeMsg);
+    if (typeof e?.message === 'string' && e.message.trim() && !/^[A-Z0-9_]+$/.test(e.message.trim())) {
+      return ui(e.message);
+    }
+    const fallback = ui('添加模型失败，请检查必填项或使用高级设置');
+    return e?.code ? `${fallback} (${e.code})` : fallback;
   }
 
   function startAddEngine(eng: EnginePreset) {
     setAddingEngine(eng);
+    setFormError(null);
+    setModalNotice(null);
     setSdModels([]);
     setRegionVar('');
     setWorkspaceVar('');
+    setProjectVar('');
     if (eng.recommendedModels.length > 0) {
-      const first = eng.recommendedModels[0];
-      setSelectedPlatformId(first.platformId);
-      setWireId(first.wireId);
-      setMediaKind(first.mediaKind);
+      const existing = configuredRecommendationKeys(eng, snapshot);
+      const next =
+        eng.recommendedModels.find(m =>
+          m.requiresEndpointId && m.canonicalModel
+            ? !existing.has(`${m.platformId}|canonical:${m.canonicalModel}|${m.mediaKind}`)
+            : !existing.has(`${m.platformId}|${m.wireId}|${m.mediaKind}`)
+        ) ?? eng.recommendedModels[0];
+      setSelectedPlatformId(next.platformId);
+      setWireId(next.wireId);
+      setMediaKind(next.mediaKind);
     } else {
       setSelectedPlatformId(eng.platformIds[0]);
       setWireId('');
@@ -222,13 +199,47 @@ export function SetupCenterModal({
     }
   }
 
+  async function openCredentialWindow(connectionId: string) {
+    setModalNotice(null);
+    try {
+      await unwrap(api.apiUiCredentialOpen({ connectionId }));
+      await loadData();
+    } catch (e: any) {
+      const msg = formatSetupError(e);
+      setModalNotice({ text: msg, error: true });
+      onNotify(msg, true);
+    }
+  }
+
   async function saveQuickModel() {
-    if (!addingEngine || !snapshot || !wireId.trim()) return;
+    if (!addingEngine) return;
+    if (!wireId.trim()) {
+      const msg = selectedPlatformId.startsWith('BP.')
+        ? ui('BytePlus 需要以 ep- 开头的 ModelArk Endpoint ID（例如 ep-2026xxxx-xxxx）')
+        : ui('请先填写模型名称 / 标识');
+      setFormError(msg);
+      onNotify(msg, true);
+      return;
+    }
+    if (selectedPlatformId.startsWith('BP.') && !BYTEPLUS_ENDPOINT_RE.test(wireId.trim())) {
+      const msg = ui('BytePlus 需要以 ep- 开头的 ModelArk Endpoint ID（例如 ep-2026xxxx-xxxx）');
+      setFormError(msg);
+      onNotify(msg, true);
+      return;
+    }
+    if (!snapshot) {
+      const msg = ui('正在读取本地配置…');
+      setFormError(msg);
+      onNotify(msg, true);
+      return;
+    }
     setSaving(true);
+    setFormError(null);
     try {
       const vars: Any = {};
-      if (regionVar) vars.region = regionVar;
-      if (workspaceVar) vars.workspace = workspaceVar;
+      if (regionVar.trim()) vars.region = regionVar.trim();
+      if (workspaceVar.trim()) vars.workspace = workspaceVar.trim();
+      if (projectVar.trim()) vars.project = projectVar.trim();
       const tpl = await unwrap(
         api.apiUiTemplate({
           platformId: selectedPlatformId,
@@ -236,88 +247,47 @@ export function SetupCenterModal({
           connectionCount: connections.length + (snapshot.localDrafts?.length ?? 0)
         })
       );
-      const p = tpl.patch;
-      const baseUrl = addingEngine.isLocal ? sdUrl.trim() : p.baseUrl;
-      const providerId = uid('p');
-      const connectionId = uid('c');
-      const modelId = uid('m');
-      const routingId = uid('r');
-      const isEp = selectedPlatformId.startsWith('BP.') && wireId.trim().startsWith('ep-');
-      const selector = isEp
-        ? { kind: 'ENDPOINT_ID', endpointId: wireId.trim(), declaredCanonicalModel: null, bindingVerification: 'UNKNOWN' }
-        : { kind: 'MODEL_ID', wireModelId: wireId.trim() };
-
-      const changeSet = {
-        providers: [
-          {
-            providerId,
-            displayName: p.providerName || addingEngine.name,
-            kind: p.kind || 'ORIGINAL',
-            identitySource: 'USER',
-            identityVerification: 'USER_DECLARED'
-          }
-        ],
-        connections: [
-          {
-            connectionId,
-            providerId,
-            displayName: p.connectionName || addingEngine.name,
-            baseUrl,
-            region: p.region || 'UNKNOWN',
-            protocolId: p.protocolId,
-            protocolVersion: p.protocolVersion || '1',
-            authType: p.authType || 'BEARER',
-            credentialRequired: (p.authType || 'BEARER') !== 'NONE',
-            adaptationStatus: 'PARTIAL'
-          }
-        ],
-        models: [
-          {
-            modelId,
-            catalogProviderId: providerId,
-            displayName: wireId.trim(),
-            mediaKind,
-            originProviderId: p.originProviderId || 'UNKNOWN',
-            canonicalModel: null,
-            canonicalKnowledge: 'UNKNOWN',
-            modelVersion: 'UNKNOWN',
-            lifecycle: 'UNKNOWN',
-            templateRef: { templateId: p.templateId || 'UNKNOWN', templateRevision: '1', sourceRef: 'UNKNOWN' }
-          }
-        ],
-        routings: [
-          {
-            routingId,
-            connectionId,
-            modelId,
-            selector,
-            operations: p.path ? { submit: { method: 'POST', path: p.path } } : {},
-            adapterBinding: { adapterId: 'UNSUPPORTED', adapterVersion: '1' },
-            regionBinding: p.region || 'UNKNOWN',
-            accountScope: 'UNKNOWN',
-            routeVersion: '1',
-            verification: { implementation: 'UNSUPPORTED', accountEntitlement: 'UNKNOWN', realGeneration: 'NOT_RUN' }
-          }
-        ]
-      };
+      const built = buildQuickModelChangeSet({
+        snapshot,
+        engine: addingEngine,
+        selectedPlatformId,
+        templateResult: tpl,
+        wireId,
+        mediaKind,
+        sdUrl,
+        makeId: uid
+      });
 
       await unwrap(
         api.apiUiSave({
           expectedRevision: snapshot.revision,
-          change: changeSet,
-          defaults: { [routingId]: {} }
+          change: built.changeSet,
+          defaults: { [built.routingId]: {} }
         })
       );
       window.dispatchEvent(new Event('api-ui-config-changed'));
+      const savedModel = built.displayName || built.wireModelId;
+      const isLocal = !!addingEngine.isLocal;
       setAddingEngine(null);
+      setFormError(null);
       await loadData();
-      onNotify(
-        addingEngine.isLocal
-          ? ui('已添加 {model}！可直接回画布使用', { model: wireId.trim() })
-          : ui('已添加 {model}！请点击「管理本机密钥」粘贴 API Key', { model: wireId.trim() })
-      );
+      const successMsg = isLocal
+        ? ui('已添加 {model}！可直接回画布使用', { model: savedModel })
+        : built.reusedConnection
+          ? ui('已添加 {model}！（已复用「{connection}」的现有密钥，可直接回画布使用）', {
+              model: savedModel,
+              connection: built.connectionLabel
+            })
+          : ui('已添加 {model}！请点击「填入密钥」为「{connection}」粘贴 API Key', {
+              model: savedModel,
+              connection: built.connectionLabel
+            });
+      setModalNotice({ text: successMsg, error: false });
+      onNotify(successMsg);
     } catch (e: any) {
-      onNotify(ui(e.message ?? '添加模型失败，请检查必填项或使用高级设置'), true);
+      const msg = formatSetupError(e);
+      setFormError(msg);
+      onNotify(msg, true);
     } finally {
       setSaving(false);
     }
@@ -325,6 +295,7 @@ export function SetupCenterModal({
 
   async function discoverSd() {
     setSaving(true);
+    setFormError(null);
     try {
       const list = await unwrap(api.apiUiSdCheckpoints({ baseUrl: sdUrl.trim() }));
       setSdModels(list ?? []);
@@ -334,8 +305,10 @@ export function SetupCenterModal({
           ? ui('已发现 {count} 个本机模型', { count: list.length })
           : ui('本机服务已连接，但暂无模型')
       );
-    } catch (e: any) {
-      onNotify(ui('未检测到本机 Stable Diffusion 服务，请确认已开启 --api'), true);
+    } catch {
+      const msg = ui('未检测到本机 Stable Diffusion 服务，请确认已开启 --api');
+      setFormError(msg);
+      onNotify(msg, true);
     } finally {
       setSaving(false);
     }
@@ -358,6 +331,7 @@ export function SetupCenterModal({
       if (!r.canceled) {
         setMcpConfigJson(r.configuration);
         await loadData();
+        window.dispatchEvent(new Event('api-ui-config-changed'));
         onNotify(ui('已生成 AI 助手授权！复制下方配置交给你的 AI 助手即可'));
       }
     } catch (e: any) {
@@ -368,6 +342,29 @@ export function SetupCenterModal({
   }
 
   const activePlatformMeta = (snapshot?.platforms ?? []).find((p: Any) => p.id === selectedPlatformId);
+  const addingEnginePlatforms: Any[] = addingEngine
+    ? addingEngine.platformIds
+        .map(id => (snapshot?.platforms ?? []).find((p: Any) => p.id === id))
+        .filter(Boolean)
+    : [];
+  const addingConfiguredSet = addingEngine ? configuredRecommendationKeys(addingEngine, snapshot) : new Set<string>();
+  const resolvedPreviewBaseUrl = addingEngine?.isLocal
+    ? sdUrl.trim()
+    : String(activePlatformMeta?.baseUrl ?? '')
+        .replace('{WorkspaceId}', workspaceVar.trim())
+        .replace('{region}', regionVar.trim())
+        .replace('{ProjectId}', projectVar.trim());
+  const reusableConnPreview =
+    addingEngine && activePlatformMeta
+      ? findReusableConnection(
+          snapshot,
+          {
+            ...activePlatformMeta,
+            region: regionVar.trim() || activePlatformMeta.region
+          },
+          resolvedPreviewBaseUrl
+        )
+      : null;
 
   return (
     <div className="v2-overlay" onClick={onClose}>
@@ -430,43 +427,156 @@ export function SetupCenterModal({
           {/* TAB 1: ZERO-JARGON ENGINE CARDS */}
           {tab === 'engines' && (
             <>
+              {modalNotice && !addingEngine && (
+                <div
+                  className={'v2-inline-alert' + (modalNotice.error ? ' is-error' : ' is-ok')}
+                  role={modalNotice.error ? 'alert' : 'status'}
+                >
+                  <span>{modalNotice.text}</span>
+                </div>
+              )}
+
               {addingEngine ? (
                 <div className="v2-engine-card is-ready" style={{ gap: 14 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <strong>{ui('添加 {engine} 模型', { engine: ui(addingEngine.name) })}</strong>
-                    <button type="button" className="v2-ghost" onClick={() => setAddingEngine(null)}>
+                    <button
+                      type="button"
+                      className="v2-ghost"
+                      onClick={() => {
+                        setAddingEngine(null);
+                        setFormError(null);
+                      }}
+                    >
                       {ui('返回厂商列表')}
                     </button>
                   </div>
+
+                  {formError && (
+                    <div className="v2-inline-alert is-error" role="alert">
+                      <span>{formError}</span>
+                    </div>
+                  )}
 
                   {addingEngine.recommendedModels.length > 0 && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <span className="v2-muted" style={{ fontSize: 12 }}>{ui('快速点选推荐模型：')}</span>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {addingEngine.recommendedModels.map(m => (
-                          <button
-                            type="button"
-                            key={m.wireId}
-                            className={wireId === m.wireId ? 'v2-primary' : ''}
-                            style={{ fontSize: 12 }}
-                            onClick={() => {
-                              setSelectedPlatformId(m.platformId);
-                              setWireId(m.wireId);
-                              setMediaKind(m.mediaKind);
-                            }}
-                          >
-                            {ui(m.label)}
-                          </button>
-                        ))}
+                        {addingEngine.recommendedModels.map(m => {
+                          const alreadyAdded =
+                            m.requiresEndpointId && m.canonicalModel
+                              ? addingConfiguredSet.has(`${m.platformId}|canonical:${m.canonicalModel}|${m.mediaKind}`)
+                              : addingConfiguredSet.has(`${m.platformId}|${m.wireId}|${m.mediaKind}`);
+                          const selected = m.requiresEndpointId
+                            ? selectedPlatformId === m.platformId && mediaKind === m.mediaKind
+                            : wireId === m.wireId &&
+                              selectedPlatformId === m.platformId &&
+                              mediaKind === m.mediaKind;
+                          return (
+                            <button
+                              type="button"
+                              key={`${m.platformId}:${m.wireId || m.canonicalModel || m.label}:${m.mediaKind}`}
+                              className={selected ? 'v2-primary' : ''}
+                              style={{ fontSize: 12 }}
+                              title={m.wireId || m.canonicalModel || m.label}
+                              onClick={() => {
+                                if (selectedPlatformId !== m.platformId) {
+                                  setRegionVar('');
+                                  setWorkspaceVar('');
+                                  setProjectVar('');
+                                }
+                                setSelectedPlatformId(m.platformId);
+                                if (m.requiresEndpointId) {
+                                  if (selectedPlatformId !== m.platformId) setWireId('');
+                                } else {
+                                  setWireId(m.wireId);
+                                }
+                                setMediaKind(m.mediaKind);
+                                setFormError(null);
+                              }}
+                            >
+                              <span>{ui(m.label)}</span>
+                              {alreadyAdded && (
+                                <span style={{ opacity: 0.75, fontSize: 11 }}>({ui('已添加')})</span>
+                              )}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
+                  )}
+
+                  {addingEnginePlatforms.length > 1 && (
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+                      <span className="v2-muted">{ui('连接协议 / 能力')}</span>
+                      <select
+                        value={selectedPlatformId}
+                        onChange={e => {
+                          const nextId = e.target.value;
+                          setSelectedPlatformId(nextId);
+                          setRegionVar('');
+                          setWorkspaceVar('');
+                          setProjectVar('');
+                          setFormError(null);
+                          const nextMeta = addingEnginePlatforms.find(p => p.id === nextId);
+                          const nextMedia = nextMeta?.mediaKinds?.length
+                            ? (nextMeta.mediaKinds[0] as 'VIDEO' | 'IMAGE')
+                            : mediaKind;
+                          if (nextMeta?.mediaKinds?.length) {
+                            setMediaKind(nextMedia);
+                          }
+                          const matchedRec = addingEngine?.recommendedModels.find(
+                            m => m.platformId === nextId && m.mediaKind === nextMedia
+                          ) ?? addingEngine?.recommendedModels.find(m => m.platformId === nextId);
+                          setWireId(matchedRec && !matchedRec.requiresEndpointId ? matchedRec.wireId : '');
+                        }}
+                      >
+                        {addingEnginePlatforms.map(p => (
+                          <option key={p.id} value={p.id}>
+                            {ui(p.label)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {activePlatformMeta?.mediaKinds?.length > 1 && (
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+                      <span className="v2-muted">{ui('用于创作')}</span>
+                      <select
+                        value={mediaKind}
+                        onChange={e => {
+                          const nextMedia = e.target.value as 'VIDEO' | 'IMAGE';
+                          setMediaKind(nextMedia);
+                          setFormError(null);
+                          const matchedRec = addingEngine?.recommendedModels.find(
+                            m => m.platformId === selectedPlatformId && m.mediaKind === nextMedia
+                          );
+                          if (matchedRec) {
+                            setWireId(matchedRec.requiresEndpointId ? '' : matchedRec.wireId);
+                          }
+                        }}
+                      >
+                        {activePlatformMeta.mediaKinds.map((mk: string) => (
+                          <option key={mk} value={mk}>
+                            {mk === 'IMAGE' ? ui('图片') : ui('视频')}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   )}
 
                   {addingEngine.isLocal && (
                     <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
                       <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                         <span className="v2-muted">{ui('本机 WebUI 地址')}</span>
-                        <input value={sdUrl} onChange={e => setSdUrl(e.target.value)} />
+                        <input
+                          value={sdUrl}
+                          onChange={e => {
+                            setSdUrl(e.target.value);
+                            setFormError(null);
+                          }}
+                        />
                       </label>
                       <button type="button" disabled={saving} onClick={() => void discoverSd()}>
                         {ui('读取本机模型')}
@@ -477,7 +587,13 @@ export function SetupCenterModal({
                   {sdModels.length > 0 && (
                     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                       <span className="v2-muted">{ui('选择已安装的本机模型')}</span>
-                      <select value={wireId} onChange={e => setWireId(e.target.value)}>
+                      <select
+                        value={wireId}
+                        onChange={e => {
+                          setWireId(e.target.value);
+                          setFormError(null);
+                        }}
+                      >
                         {sdModels.map(t => (
                           <option key={t} value={t}>{t}</option>
                         ))}
@@ -486,18 +602,35 @@ export function SetupCenterModal({
                   )}
 
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-                    <span className="v2-muted">{ui('模型名称 / 标识')}</span>
+                    <span className="v2-muted">
+                      {selectedPlatformId.startsWith('BP.')
+                        ? ui('BytePlus 推理接入点 ID（Endpoint ID）')
+                        : ui('模型标识（Wire Model ID）')}
+                    </span>
                     <input
                       value={wireId}
-                      placeholder={ui('例如：gemini-omni-1.2-flash 或平台提供的模型 ID')}
-                      onChange={e => setWireId(e.target.value)}
+                      placeholder={
+                        selectedPlatformId.startsWith('BP.')
+                          ? ui('例如：ep-2026xxxx-xxxx（来自 BytePlus ModelArk 控制台）')
+                          : ui('例如：gemini-omni-1.2-flash 或平台提供的模型 ID')
+                      }
+                      onChange={e => {
+                        setWireId(e.target.value);
+                        setFormError(null);
+                      }}
                     />
                   </label>
 
                   {activePlatformMeta?.required?.includes('region') && (
                     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                       <span className="v2-muted">{ui('服务地区')}</span>
-                      <select value={regionVar} onChange={e => setRegionVar(e.target.value)}>
+                      <select
+                        value={regionVar}
+                        onChange={e => {
+                          setRegionVar(e.target.value);
+                          setFormError(null);
+                        }}
+                      >
                         <option value="">{ui('请选择开通地区…')}</option>
                         {(activePlatformMeta.regionOptions ?? []).map((r: string) => (
                           <option key={r} value={r}>{r}</option>
@@ -509,12 +642,51 @@ export function SetupCenterModal({
                   {activePlatformMeta?.required?.includes('workspace') && (
                     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                       <span className="v2-muted">{ui('业务空间 ID（Workspace ID）')}</span>
-                      <input value={workspaceVar} onChange={e => setWorkspaceVar(e.target.value)} />
+                      <input
+                        value={workspaceVar}
+                        onChange={e => {
+                          setWorkspaceVar(e.target.value);
+                          setFormError(null);
+                        }}
+                      />
                     </label>
                   )}
 
+                  {activePlatformMeta?.required?.includes('project') && (
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+                      <span className="v2-muted">{ui('项目 ID')}</span>
+                      <input
+                        value={projectVar}
+                        onChange={e => {
+                          setProjectVar(e.target.value);
+                          setFormError(null);
+                        }}
+                      />
+                    </label>
+                  )}
+
+                  <p className="v2-muted" style={{ fontSize: 11.5, margin: 0 }}>
+                    {addingEngine.isLocal
+                      ? ui('将建立本机连接「{name}」，无需密钥。', { name: sdUrl.trim() || '127.0.0.1:7860' })
+                      : reusableConnPreview
+                        ? ui('将复用已有连接「{name}」（沿用现有密钥）。', {
+                            name: ui(reusableConnPreview.displayName || activePlatformMeta?.label || selectedPlatformId)
+                          })
+                        : ui('将按「{protocol}」模板自动建立独立连接；保存后请为该连接填入密钥。', {
+                            protocol: ui(activePlatformMeta?.label || selectedPlatformId)
+                          })}
+                  </p>
+
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                    <button type="button" onClick={() => setAddingEngine(null)}>{ui('取消')}</button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingEngine(null);
+                        setFormError(null);
+                      }}
+                    >
+                      {ui('取消')}
+                    </button>
                     <button
                       type="button"
                       className="v2-primary"
@@ -530,37 +702,53 @@ export function SetupCenterModal({
                 <>
                   <div className="v2-engine-grid">
                     {ENGINE_CARDS.map(eng => {
-                      const conns = connectionsForEngine(eng);
-                      const hasKey = eng.isLocal
-                        ? conns.length > 0
-                        : conns.some(
-                            c => credStates.find(x => x.connectionId === c.connectionId)?.state === 'SAVED'
-                          );
+                      const summary = summarizeEngineConnections(eng, snapshot, credStates);
+                      const conns = summary.connections;
+                      const isReady = summary.statusKind === 'ready';
+                      const isPartial = summary.statusKind === 'partial';
+                      const isMissing = summary.statusKind === 'missing';
                       const engineModels = routings
-                        .filter(r => conns.some(c => c.connectionId === r.connectionId))
-                        .map(r => models.find(m => m.modelId === r.modelId)?.displayName)
+                        .filter(r => !r.archivedAt && conns.some(c => c.connectionId === r.connectionId))
+                        .map(r => models.find(m => m.modelId === r.modelId && !m.archivedAt)?.displayName)
                         .filter(Boolean);
 
                       return (
                         <div
                           key={eng.id}
-                          className={'v2-engine-card' + (hasKey ? ' is-ready' : '')}
+                          data-v2-engine={eng.id}
+                          className={'v2-engine-card' + (isReady ? ' is-ready' : '')}
                         >
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                               <strong style={{ fontSize: 14 }}>{ui(eng.name)}</strong>
                               <span
                                 className={
                                   'v2-badge ' +
-                                  (hasKey ? 'is-ok' : conns.length ? 'is-warn' : '')
+                                  (isReady ? 'is-ok' : isPartial || isMissing ? 'is-warn' : '')
                                 }
                               >
-                                {hasKey ? ui('已就绪') : conns.length ? ui('需填密钥') : ui('未配置')}
+                                {isReady
+                                  ? ui('已就绪')
+                                  : isPartial
+                                    ? ui('部分待填 ({ready}/{total})', {
+                                        ready: summary.readyCount,
+                                        total: summary.totalCount
+                                      })
+                                    : isMissing
+                                      ? ui('需填密钥')
+                                      : ui('未配置')}
                               </span>
                             </div>
                             <p className="v2-muted" style={{ fontSize: 12, lineHeight: 1.5 }}>
                               {ui(eng.desc)}
                             </p>
+                            {isPartial && (
+                              <div style={{ fontSize: 11.5, color: 'var(--v2-warn)' }}>
+                                {ui('待填密钥：{names}', {
+                                  names: summary.missingConnections.map(item => ui(item.label)).join(', ')
+                                })}
+                              </div>
+                            )}
                             {engineModels.length > 0 && (
                               <div style={{ fontSize: 11.5 }} className="v2-muted">
                                 {engineModels.length > 2
@@ -571,25 +759,38 @@ export function SetupCenterModal({
                                   : ui('已添：{models}', { models: engineModels.slice(0, 2).join(', ') })}
                               </div>
                             )}
+                            {!eng.isLocal && summary.totalCount > 1 && (
+                              <div className="v2-conn-list">
+                                {summary.items.map(item => (
+                                  <div key={item.connectionId} className="v2-conn-row">
+                                    <span className="v2-conn-name" title={ui(item.label)}>
+                                      <span className={'v2-conn-dot ' + (item.ready ? 'is-ok' : 'is-warn')} />
+                                      <span>{ui(item.label)}</span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className={!item.ready ? 'v2-primary' : ''}
+                                      style={{ fontSize: 11, minHeight: 22, padding: '2px 8px', flexShrink: 0 }}
+                                      onClick={() => void openCredentialWindow(item.connectionId)}
+                                    >
+                                      {item.ready ? ui('管理密钥') : ui('填入密钥')}
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </div>
 
                           <div style={{ display: 'flex', gap: 6 }}>
-                            {!eng.isLocal && conns[0] && (
+                            {!eng.isLocal && summary.totalCount === 1 && (
                               <button
                                 type="button"
                                 style={{ flex: 1, fontSize: 12 }}
-                                className={!hasKey ? 'v2-primary' : ''}
-                                onClick={async () => {
-                                  try {
-                                    await unwrap(api.apiUiCredentialOpen({ connectionId: conns[0].connectionId }));
-                                    await loadData();
-                                  } catch (e: any) {
-                                    onNotify(ui(e.message ?? '无法打开密钥窗口'), true);
-                                  }
-                                }}
+                                className={!isReady ? 'v2-primary' : ''}
+                                onClick={() => void openCredentialWindow(summary.items[0].connectionId)}
                               >
                                 <KeyRound size={13} />
-                                <span>{hasKey ? ui('管理密钥') : ui('填入密钥')}</span>
+                                <span>{isReady ? ui('管理密钥') : ui('填入密钥')}</span>
                               </button>
                             )}
                             <button
@@ -607,22 +808,33 @@ export function SetupCenterModal({
                     })}
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 4 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 4, gap: 8, flexWrap: 'wrap' }}>
                     <span className="v2-muted" style={{ fontSize: 12 }}>
                       {ui('所有 API 密钥只加密保存在你的本机系统保险库中，绝不上传第三方。')}
                     </span>
-                    <button
-                      type="button"
-                      className="v2-ghost"
-                      data-v2-action="open-legacy-models"
-                      style={{ fontSize: 12 }}
-                      onClick={() => {
-                        onClose();
-                        onOpenLegacyModels();
-                      }}
-                    >
-                      {ui('高级模型管理 / 历史记录 →')}
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="v2-ghost"
+                        style={{ fontSize: 12 }}
+                        onClick={() => void loadData()}
+                      >
+                        <RefreshCw size={12} />
+                        <span>{ui('刷新状态')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="v2-ghost"
+                        data-v2-action="open-legacy-models"
+                        style={{ fontSize: 12 }}
+                        onClick={() => {
+                          onClose();
+                          onOpenLegacyModels();
+                        }}
+                      >
+                        {ui('高级模型管理 / 历史记录 →')}
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
@@ -664,10 +876,15 @@ export function SetupCenterModal({
                       type="button"
                       className="v2-primary"
                       style={{ fontSize: 12 }}
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(JSON.stringify(mcpConfigJson, null, 2));
-                        setCopied(true);
-                        setTimeout(() => setCopied(false), 2000);
+                      onClick={async () => {
+                        const ok = await copyText(JSON.stringify(mcpConfigJson, null, 2));
+                        if (ok) {
+                          setCopied(true);
+                          onNotify(ui('已复制配置到剪贴板'));
+                          setTimeout(() => setCopied(false), 2000);
+                        } else {
+                          onNotify(ui('复制失败，请手动选中文本框内容按 Ctrl+C 复制'), true);
+                        }
                       }}
                     >
                       {copied ? <Check size={13} /> : <Copy size={13} />}
@@ -721,7 +938,10 @@ export function SetupCenterModal({
                                 await unwrap(api.mcpConnectionRevoke({ id: c.id }));
                                 setMcpConfigJson(null);
                                 await loadData();
+                                window.dispatchEvent(new Event('api-ui-config-changed'));
                                 onNotify(ui('已撤销「{name}」的访问权限', { name: c.name }));
+                              } catch (e: any) {
+                                onNotify(ui(e?.message ?? '撤销授权失败'), true);
                               } finally {
                                 setSaving(false);
                               }
@@ -779,14 +999,18 @@ export function SetupCenterModal({
                     type="button"
                     className="v2-primary"
                     style={{ fontSize: 12 }}
-                    onClick={() => {
+                    onClick={async () => {
                       const prompt = ui(
                         '请先调用 AICG MCP 的 canvas_dropoff_info 获取本会话交接盒目录，按 skills/aicg-blender-previz/SKILL.md 规范使用本机 Blender 渲染 5 秒 24fps clay 720p（1280x720）白模运镜 MP4 及第 0 帧 PNG，调用 canvas_dropoff_stage 通过 Seedance 2.5 合规预检后，用 canvas_context_execute (import_uploads) 导入当前画布。'
                       );
-                      void navigator.clipboard?.writeText(prompt);
-                      setPrevizCopied(true);
-                      onNotify(ui('已复制预演指令'));
-                      setTimeout(() => setPrevizCopied(false), 2000);
+                      const ok = await copyText(prompt);
+                      if (ok) {
+                        setPrevizCopied(true);
+                        onNotify(ui('已复制预演指令'));
+                        setTimeout(() => setPrevizCopied(false), 2000);
+                      } else {
+                        onNotify(ui('复制失败，请手动选中文本框内容按 Ctrl+C 复制'), true);
+                      }
                     }}
                   >
                     {previzCopied ? <Check size={12} /> : <Copy size={12} />}

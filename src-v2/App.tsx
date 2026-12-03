@@ -127,11 +127,11 @@ export function App() {
   const flow = useReactFlow();
   const initialized = useNodesInitialized();
 
-  // Language sync from main
-  useEffect(
-    () => api.onUiLanguageChanged?.((lang: string) => localeStore.setLanguage(lang)),
-    []
-  );
+  // Language sync between renderer and main (sync persisted locale to main on startup)
+  useEffect(() => {
+    void api.uiLanguage?.({ language: localeStore.getSnapshot() });
+    return api.onUiLanguageChanged?.((lang: string) => localeStore.setLanguage(lang));
+  }, []);
 
   // Theme A (dark LibTV) / Theme B (light Lovart)
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -267,6 +267,49 @@ export function App() {
   useEffect(() => {
     setDockHiddenFor(null);
   }, [selection[0]]);
+
+  // Reset homeInputDraft whenever leaving HomeView so MCP project switching is never blocked by stale home draft
+  useEffect(() => {
+    if (!home && !state?.needsProject) {
+      setHomeInputDraft(false);
+    }
+  }, [home, state?.needsProject]);
+
+  // Prune any orphaned task drafts when nodes are deleted so viewDraft can never deadlock
+  useEffect(() => {
+    const g = state?.graph;
+    if (!g) return;
+    const liveIds = new Set((g.nodes ?? []).map((n: Any) => n.id));
+    let changed = false;
+    for (const key of [...cardDrafts.current]) {
+      if (key.startsWith('task-input:')) {
+        const nid = key.slice('task-input:'.length);
+        if (!liveIds.has(nid)) {
+          cardDrafts.current.delete(key);
+          changed = true;
+        }
+      }
+    }
+    const staleKeys = getTaskDrafts()
+      .filter(d => d.projectId === g.projectId && d.graphId === g.graphId && !liveIds.has(d.nodeId))
+      .map(d => d.key);
+    if (staleKeys.length) {
+      discardTaskFields(staleKeys);
+      changed = true;
+    }
+    if (changed) {
+      syncDraftFlag();
+      setDraftContextRevision(x => x + 1);
+    }
+  }, [state?.graph?.projectId, state?.graph?.graphId, state?.graph?.revision, syncDraftFlag]);
+
+  // Clear side-drawer rename draft when drawer closes or inspected node changes
+  useEffect(() => {
+    if (modal !== 'text-edit' && draft.current) {
+      draft.current = false;
+      syncDraftFlag();
+    }
+  }, [sideDrawer, inspectorTarget?.id, selection[0], modal, syncDraftFlag]);
 
   // Open model settings event listener (from reused subpanels)
   useEffect(() => {
@@ -481,7 +524,12 @@ export function App() {
                 action: (o: Any) => handlers.current.command(o),
                 queryRun: (id: string) => handlers.current.queryRun(id),
                 markDraft: (id: string, v: boolean) => handlers.current.markCardDraft(id, v),
-                issue: s.mediaIssues?.find((i: Any) => i.mediaVersionId === n.payload.mediaVersionId)
+                issue: (() => {
+                  const mid = n.kind.startsWith('generate.')
+                    ? s.graph.results?.[n.payload.previewResultId ?? n.payload.selectedResultId]?.mediaVersionId
+                    : n.payload.mediaVersionId;
+                  return mid ? s.mediaIssues?.find((i: Any) => i.mediaVersionId === mid) : undefined;
+                })()
               }
             };
           });
@@ -630,11 +678,6 @@ export function App() {
           throw Object.assign(new Error(ui('画布已更新，本次移动未提交')), { code: 'CANVAS_MOVE_STALE' });
         }
         if (!s?.graph) throw new Error(ui('项目尚未读取'));
-        if (operation.type === 'run.start') {
-          return unwrap(
-            api.byteplusPrepare({ nodeId: operation.nodeId, expectedRevision: s.graph.revision })
-          );
-        }
         if (
           operation.type === 'run.cancel' &&
           s.graph.runs[operation.runId]?.mode?.startsWith('byteplus-')
@@ -703,8 +746,9 @@ export function App() {
           if (key.startsWith('task-input:')) cardDrafts.current.delete(key);
         }
         if (g) {
+          const liveIds = new Set((g.nodes ?? []).map((n: Any) => n.id));
           for (const row of getTaskDrafts()) {
-            if (row.projectId === g.projectId && row.graphId === g.graphId) {
+            if (row.projectId === g.projectId && row.graphId === g.graphId && liveIds.has(row.nodeId)) {
               cardDrafts.current.add('task-input:' + row.nodeId);
             }
           }
@@ -936,8 +980,14 @@ export function App() {
   };
   const viewMedia = async (nodeId: string, resultId: string | null, mid: string) => {
     if (resultId) {
-      const r = await command({ type: 'result.view', nodeId, resultId });
-      if (!r) return;
+      const g = current.current?.graph;
+      const targetNode = g?.nodes?.find((x: Any) => x.id === nodeId);
+      const targetRes = g?.results?.[resultId];
+      const alreadyViewed = Boolean(targetRes?.viewedAt && targetNode?.payload?.previewResultId === resultId);
+      if (!alreadyViewed) {
+        const r = await command({ type: 'result.view', nodeId, resultId });
+        if (!r) return;
+      }
     }
     setViewer({ nodeId, resultId, mid });
     setModal('media-view');
@@ -1476,7 +1526,11 @@ export function App() {
     if (action === 'prompt') return openPrompt(item.id, true);
     if (action === 'text') return openEditor(item);
     if (['rename', 'replace', 'uses', 'inputs', 'inspect', 'composition'].includes(action)) {
-      setInspectorTarget({ kind: target.kind, id: item.id });
+      if (action === 'composition' && target.kind === 'edge' && item.target?.nodeId) {
+        setInspectorTarget({ kind: 'node', id: item.target.nodeId });
+      } else {
+        setInspectorTarget({ kind: target.kind, id: item.id });
+      }
       setInspectorTab(action === 'inputs' ? 'inputs' : 'versions');
       setSideDrawer(true);
       return;
@@ -1529,13 +1583,23 @@ export function App() {
           document.querySelector('dialog[open]')
       )
     });
-    if (!id) return;
+    if (!id || id === 'search') return;
     e.preventDefault();
     e.stopPropagation();
     if (e.repeat) return;
     shortcutHeld.current.add(e.code || e.key);
     if (id === 'undo' || id === 'redo') void historyAction(id);
     else if (id === 'save') void save();
+    else if (id === 'clone' && selection.length) {
+      void command(
+        { type: 'node.clone', nodeIds: selection },
+        ui('已复制 {count} 张卡片', { count: selection.length })
+      );
+    } else if (id === 'editPrompt' && selection.length === 1) {
+      const target = current.current?.graph?.nodes?.find((x: Any) => x.id === selection[0]);
+      if (target?.kind?.startsWith('generate.')) openPrompt(target.id);
+      else if (target && ['text', 'prompt'].includes(target.kind)) openEditor(target);
+    }
     else if (id === 'remove' && (selection.length || edgeIds.length)) showDelete(selection, edgeIds);
     else if (id === 'newImage') void create('generate.image');
     else if (id === 'newVideo') void create('generate.video');
@@ -1714,6 +1778,108 @@ export function App() {
           onClose={() => setShortcutSettings(false)}
         />
       )}
+      {modal === 'storage' && (
+        <div className="v2-overlay" onClick={() => setModal(null)}>
+          <div className="v2-modal is-compact" onClick={e => e.stopPropagation()}>
+            <header className="v2-modal-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <HardDrive size={17} />
+                <h2>{ui('项目备份与恢复')}</h2>
+              </div>
+              <button type="button" className="v2-ghost" onClick={() => setModal(null)}>
+                <X size={16} />
+              </button>
+            </header>
+            <div className="v2-modal-body">
+              <p className="v2-muted" style={{ fontSize: 12.5 }}>
+                {ui('当前已保存版本 r{rev}。备份只打包已保存的内容，恢复时会新建独立副本，绝不覆盖原文件。', {
+                  rev: state.libraryRevision
+                })}
+              </p>
+              <button
+                type="button"
+                className="v2-primary"
+                disabled={busy || (!state.commit && !(state.libraryRevision > 0))}
+                onClick={async () => {
+                  const r = await task(() => unwrap(api.backup()), ui('已创建完整备份'));
+                  if (r) setBackups(await unwrap(api.listBackups()));
+                }}
+              >
+                {ui('立即创建新备份')}
+              </button>
+              {backups.length > 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {backups.map((b: Any) => (
+                    <div
+                      key={b.id}
+                      className="v2-engine-card"
+                      style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px' }}
+                    >
+                      <span style={{ fontSize: 12.5 }}>{ui('备份 v{rev}', { rev: b.capturedRevision })}</span>
+                      <button
+                        type="button"
+                        style={{ fontSize: 12 }}
+                        disabled={busy}
+                        onClick={async () => {
+                          const r = await task(() => unwrap(api.restoreBackup(b.id)), ui('已恢复到新副本'));
+                          if (r) {
+                            setRestored(r);
+                            setModal('restored');
+                          }
+                        }}
+                      >
+                        {ui('恢复到新副本')}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="v2-muted" style={{ fontSize: 12 }}>{ui('还没有历史备份。')}</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {modal === 'restored' && restored && (
+        <div className="v2-overlay" onClick={() => setModal(null)}>
+          <div className="v2-modal is-compact" onClick={e => e.stopPropagation()}>
+            <header className="v2-modal-head">
+              <h2>{ui('恢复副本已就绪')}</h2>
+            </header>
+            <div className="v2-modal-body">
+              <p className="v2-muted" style={{ fontSize: 12.5 }}>
+                {ui('已安全恢复至：{path}。原项目文件完全保留。', { path: restored.relativePath })}
+              </p>
+            </div>
+            <footer className="v2-modal-foot">
+              <button type="button" onClick={() => setModal(null)}>{ui('留在当前项目')}</button>
+              <button
+                type="button"
+                className="v2-primary"
+                disabled={busy || state.dirty}
+                onClick={() => void task(() => unwrap(api.openRestored(restored.id)))}
+              >
+                {ui('打开恢复副本')}
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
+      {(toastMsg || busy) && (
+        <div
+          className={'v2-toast v2-toast-global' + (toastMsg?.error ? ' is-error' : '')}
+          role={toastMsg?.error ? 'alert' : 'status'}
+        >
+          {busy ? <Loader2 size={14} className="v2-spin" /> : null}
+          <span>
+            {busy
+              ? state.strictMerge?.locked
+                ? ui('正在合并视频…')
+                : activity
+              : toastMsg?.text}
+          </span>
+        </div>
+      )}
     </>
   );
 
@@ -1750,12 +1916,19 @@ export function App() {
     (n: Any) =>
       n.id === (inspectorTarget ? (inspectorTarget.kind === 'node' ? inspectorTarget.id : null) : selection[0])
   );
+  const chosenEdge =
+    inspectorTarget?.kind === 'edge'
+      ? graph.edges.find((e: Any) => e.id === inspectorTarget.id) ?? null
+      : null;
   const selectedGenNode =
     selection.length === 1
       ? graph.nodes.find((n: Any) => n.id === selection[0] && n.kind.startsWith('generate.'))
       : null;
   const taskDraftRows = getTaskDrafts().filter(
-    d => d.projectId === graph.projectId && d.graphId === graph.graphId
+    d =>
+      d.projectId === graph.projectId &&
+      d.graphId === graph.graphId &&
+      graph.nodes.some((n: Any) => n.id === d.nodeId)
   );
 
   const anyModalOpen = Boolean(
@@ -1969,19 +2142,7 @@ export function App() {
             </div>
           )}
 
-          {/* Subtle Toast Feedback */}
-          {(toastMsg || busy) && (
-            <div className={'v2-toast' + (toastMsg?.error ? ' is-error' : '')} role="status">
-              {busy ? <Loader2 size={14} className="v2-spin" /> : null}
-              <span>
-                {busy
-                  ? state.strictMerge?.locked
-                    ? ui('正在合并视频…')
-                    : activity
-                  : toastMsg?.text}
-              </span>
-            </div>
-          )}
+          {/* Global toast is rendered in sharedModals above overlays */}
 
           {/* Uncommitted Task Draft Locator (only if dock is hidden or on another card) */}
           {taskDraftRows.length > 0 && (!selectedGenNode || !taskDraftRows.some(r => r.nodeId === selectedGenNode.id) || dockHiddenFor === selectedGenNode.id) && (
@@ -2297,7 +2458,16 @@ export function App() {
               <div>
                 <strong style={{ fontSize: 13.5 }}>{chosen.humanCode} · {chosen.label}</strong>
               </div>
-              <button type="button" className="v2-ghost" style={{ padding: 4 }} onClick={() => setSideDrawer(false)}>
+              <button
+                type="button"
+                className="v2-ghost"
+                style={{ padding: 4 }}
+                onClick={() => {
+                  draft.current = false;
+                  syncDraftFlag();
+                  setSideDrawer(false);
+                }}
+              >
                 <X size={15} />
               </button>
             </header>
@@ -2314,16 +2484,13 @@ export function App() {
                     syncDraftFlag();
                   }}
                   onBlur={async e => {
-                    if (e.target.value !== chosen.label) {
-                      const r = await command({ type: 'node.label', nodeId: chosen.id, label: e.target.value }, ui('已重命名'));
-                      if (r) {
-                        draft.current = false;
-                        syncDraftFlag();
-                      }
-                    } else {
-                      draft.current = false;
-                      syncDraftFlag();
+                    const inputEl = e.currentTarget;
+                    if (inputEl.value !== chosen.label) {
+                      const r = await command({ type: 'node.label', nodeId: chosen.id, label: inputEl.value }, ui('已重命名'));
+                      if (!r) inputEl.value = chosen.label;
                     }
+                    draft.current = false;
+                    syncDraftFlag();
                   }}
                 />
               </label>
@@ -2369,6 +2536,107 @@ export function App() {
             </div>
           </aside>
         )}
+
+        {/* On-Demand Right Detail Drawer for Inspected Edge */}
+        {sideDrawer && chosenEdge && (() => {
+          const srcNode = graph.nodes.find((n: Any) => n.id === chosenEdge.source?.nodeId);
+          const dstNode = graph.nodes.find((n: Any) => n.id === chosenEdge.target?.nodeId);
+          const pinnedMid = chosenEdge.binding?.mediaRef?.mediaVersionId ?? null;
+          const pinnedMeta = pinnedMid ? graph.mediaVersions?.[pinnedMid] : null;
+          const pinnedTid = chosenEdge.binding?.textVersionId ?? null;
+          const currentMid =
+            srcNode?.kind?.startsWith('asset.')
+              ? srcNode.payload?.mediaVersionId
+              : srcNode?.kind?.startsWith('generate.') && srcNode.payload?.selectedResultId
+                ? graph.results?.[srcNode.payload.selectedResultId]?.mediaVersionId
+                : null;
+          const currentTid = srcNode && ['text', 'prompt'].includes(srcNode.kind) ? srcNode.payload?.currentTextVersionId : null;
+          const edgeStale =
+            (pinnedMid && currentMid && pinnedMid !== currentMid) ||
+            (pinnedTid && currentTid && pinnedTid !== currentTid) ||
+            (chosenEdge.resolution === 'unresolved' && Boolean(currentMid));
+          return (
+            <aside className="v2-side-drawer" aria-label={ui('连线详情')}>
+              <header className="v2-side-drawer-head">
+                <div>
+                  <strong style={{ fontSize: 13.5 }}>{ui('连线用途与固定版本')}</strong>
+                </div>
+                <button
+                  type="button"
+                  className="v2-ghost"
+                  style={{ padding: 4 }}
+                  onClick={() => {
+                    setSideDrawer(false);
+                    setInspectorTarget(null);
+                  }}
+                >
+                  <X size={15} />
+                </button>
+              </header>
+              <div className="v2-side-drawer-body">
+                <div style={{ fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div>
+                    <span className="v2-muted">{ui('来源卡片：')}</span>
+                    <strong>{srcNode ? `${srcNode.humanCode} · ${srcNode.label}` : ui('已删来源')}</strong>
+                  </div>
+                  <div>
+                    <span className="v2-muted">{ui('目标卡片：')}</span>
+                    <strong>{dstNode ? `${dstNode.humanCode} · ${dstNode.label}` : ui('目标已删')}</strong>
+                  </div>
+                  <div>
+                    <span className="v2-muted">{ui('连线用途：')}</span>
+                    <span className="v2-badge">{ui(roles[chosenEdge.role] ?? chosenEdge.role)}</span>
+                  </div>
+                  <div>
+                    <span className="v2-muted">{ui('绑定状态：')}</span>
+                    <span className={'v2-badge ' + (edgeStale ? 'is-warn' : 'is-ok')}>
+                      {chosenEdge.resolution === 'unresolved'
+                        ? ui('等待来源出图')
+                        : edgeStale
+                          ? ui('来源已有新版本')
+                          : ui('已绑定最新版本')}
+                    </span>
+                  </div>
+                  {pinnedMeta && (
+                    <div className="v2-muted" style={{ fontSize: 11.5 }}>
+                      {`${pinnedMeta.width ?? ''}×${pinnedMeta.height ?? ''} · ${String(pinnedMeta.sha256 ?? '').slice(0, 10)}`}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {edgeStale && (
+                    <button
+                      type="button"
+                      className="v2-primary"
+                      disabled={busy || inlineDirty}
+                      onClick={() => void command({ type: 'edge.rebind', edgeId: chosenEdge.id }, ui('已将画布连线更新为最新版本'))}
+                    >
+                      {ui('更新连线至最新版')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="v2-danger"
+                    disabled={busy || inlineDirty}
+                    onClick={async () => {
+                      const r = await command(
+                        { type: 'relation.remove', edgeId: chosenEdge.id, targetNodeId: chosenEdge.target.nodeId },
+                        ui('已断开连线')
+                      );
+                      if (r) {
+                        setSideDrawer(false);
+                        setInspectorTarget(null);
+                      }
+                    }}
+                  >
+                    <Trash2 size={13} />
+                    <span>{ui('断开连线')}</span>
+                  </button>
+                </div>
+              </div>
+            </aside>
+          );
+        })()}
       </div>
 
       {/* Media Lightbox Preview */}
@@ -2614,102 +2882,12 @@ export function App() {
         </div>
       )}
 
-      {/* Backups & Restore Modal */}
-      {modal === 'storage' && (
-        <div className="v2-overlay" onClick={() => setModal(null)}>
-          <div className="v2-modal is-compact" onClick={e => e.stopPropagation()}>
-            <header className="v2-modal-head">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <HardDrive size={17} />
-                <h2>{ui('项目备份与恢复')}</h2>
-              </div>
-              <button type="button" className="v2-ghost" onClick={() => setModal(null)}>
-                <X size={16} />
-              </button>
-            </header>
-            <div className="v2-modal-body">
-              <p className="v2-muted" style={{ fontSize: 12.5 }}>
-                {ui('当前已保存版本 r{rev}。备份只打包已保存的内容，恢复时会新建独立副本，绝不覆盖原文件。', {
-                  rev: state.libraryRevision
-                })}
-              </p>
-              <button
-                type="button"
-                className="v2-primary"
-                disabled={busy || !state.commit}
-                onClick={async () => {
-                  const r = await task(() => unwrap(api.backup()), ui('已创建完整备份'));
-                  if (r) setBackups(await unwrap(api.listBackups()));
-                }}
-              >
-                {ui('立即创建新备份')}
-              </button>
-              {backups.length > 0 ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {backups.map((b: Any) => (
-                    <div
-                      key={b.id}
-                      className="v2-engine-card"
-                      style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px' }}
-                    >
-                      <span style={{ fontSize: 12.5 }}>{ui('备份 v{rev}', { rev: b.capturedRevision })}</span>
-                      <button
-                        type="button"
-                        style={{ fontSize: 12 }}
-                        disabled={busy}
-                        onClick={async () => {
-                          const r = await task(() => unwrap(api.restoreBackup(b.id)), ui('已恢复到新副本'));
-                          if (r) {
-                            setRestored(r);
-                            setModal('restored');
-                          }
-                        }}
-                      >
-                        {ui('恢复到新副本')}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="v2-muted" style={{ fontSize: 12 }}>{ui('还没有历史备份。')}</p>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {modal === 'restored' && restored && (
-        <div className="v2-overlay" onClick={() => setModal(null)}>
-          <div className="v2-modal is-compact" onClick={e => e.stopPropagation()}>
-            <header className="v2-modal-head">
-              <h2>{ui('恢复副本已就绪')}</h2>
-            </header>
-            <div className="v2-modal-body">
-              <p className="v2-muted" style={{ fontSize: 12.5 }}>
-                {ui('已安全恢复至：{path}。原项目文件完全保留。', { path: restored.relativePath })}
-              </p>
-            </div>
-            <footer className="v2-modal-foot">
-              <button type="button" onClick={() => setModal(null)}>{ui('留在当前项目')}</button>
-              <button
-                type="button"
-                className="v2-primary"
-                disabled={busy || state.dirty}
-                onClick={() => void task(() => unwrap(api.openRestored(restored.id)))}
-              >
-                {ui('打开恢复副本')}
-              </button>
-            </footer>
-          </div>
-        </div>
-      )}
-
       {/* 3D Studio Modal v2 (reuses StageEngine with clean dual-theme UI and instant close cleanup) */}
       {modal === 'studio' && studioOwner && (
         <StudioModalV2
-          key={studioOwner.copyId + graph.projectId}
+          key={`${studioOwner.copyId}|${graph.projectId}|${studioRenderRequest?.studioId ?? 'studio-' + graph.projectId}`}
           owner={studioOwner}
-          studioId={'studio-' + graph.projectId}
+          studioId={studioRenderRequest?.studioId ?? 'studio-' + graph.projectId}
           adapter={studioAdapter}
           renderRequest={studioRenderRequest}
           contentLocked={Boolean(state?.strictMerge?.locked)}

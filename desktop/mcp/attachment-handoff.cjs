@@ -3,7 +3,7 @@ const fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:p
 const {inspect,hash,FORMATS,error}=require('../media.cjs');
 const fail=(code,message)=>{throw error(code,message)};
 async function removeSnapshot(folder,root){const full=path.resolve(folder),allowed=path.resolve(root),rel=path.relative(allowed,full);if(!/^[a-f0-9-]{36}[\\/][a-f0-9-]{36}$/.test(rel)||!full.startsWith(allowed+path.sep))fail('ATTACHMENT_PATH','清理范围不符');try{const actual=await fsp.realpath(full);if(!actual.startsWith(allowed+path.sep))fail('ATTACHMENT_PATH','清理目标指向范围外');}catch(e){if(e.code==='ENOENT')return;throw e;}await fsp.rm(full,{recursive:true,force:true});}
-function noLinks(file){const full=path.resolve(file);if(!/^[A-Za-z]:\\/.test(full))fail('ATTACHMENT_LOCAL_ONLY','只接受本机单个文件，不接受网络路径');let p=full;for(;;){const st=fs.lstatSync(p);if(st.isSymbolicLink())fail('ATTACHMENT_LINK','不接受符号链接或目录联接');const next=path.dirname(p);if(next===p)break;p=next;}return full;}
+function noLinks(file){const full=path.resolve(file);const local=process.platform==='win32'?/^[A-Za-z]:\\/.test(full):path.isAbsolute(full)&&!full.startsWith('//');if(!local)fail('ATTACHMENT_LOCAL_ONLY','只接受本机单个文件，不接受网络路径');let p=full;for(;;){const st=fs.lstatSync(p);if(st.isSymbolicLink())fail('ATTACHMENT_LINK','不接受符号链接或目录联接');const next=path.dirname(p);if(next===p)break;p=next;}return full;}
 class AttachmentHandoff{
  constructor({runtimeRoot,host,ownerRoot=null,clock=Date.now}){this.clock=clock;
   this.cleanupJournal=ownerRoot?path.join(ownerRoot,'attachment-cleanup.json'):null;this.root=path.join(runtimeRoot,'attachment-snapshots');this.host=host;this.records=new Map();this.pending=null;this.selecting=false;

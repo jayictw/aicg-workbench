@@ -136,7 +136,7 @@ async function publishSavedImage({service,task,root,target,measurements,guard,on
   guard();
   const source=service.graph.nodes.find(n=>n.id===target.nodeId);
   const {findFreePosition}=await import('../shared/free-position.mjs');
-  const position=source&&findFreePosition({x:Math.min(source.position.x+400,100000),y:source.position.y},service.graph.nodes,measurements,'asset.image');
+  const position=source&&findFreePosition({x:Math.min(source.position.x+400,100000),y:source.position.y},service.graph.nodes,measurements?.byId??measurements,'asset.image');
   if(!position||!r?.verified||r.filename!==hash(task.taskId)+'.'+r.sha256+'.png')return false;
   stage=await service.prepare(path.join(root,'results',r.filename));
   guard();

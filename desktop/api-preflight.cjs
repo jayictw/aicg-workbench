@@ -56,7 +56,7 @@ async function prepareRequest({plan,input,capability:cap,savedDefaults={},overri
  const images=[],urls=[];let totalBytes=0;
  for(const [index,asset]of selected.images.entries()){
   const field='selectedImages.'+index;
-  let source;try{source=await readAsset(asset);}catch{return fail('INPUT_DECODE',field);}
+  let source;try{source=await readAsset(asset);}catch(e){return fail(/^[A-Z0-9]+_INPUT_[A-Z_]+$/.test(e?.code??'')?e.code:'INPUT_DECODE',field);}
   if(!Buffer.isBuffer(source?.bytes)||!source.bytes.length)return fail('INPUT_DECODE',field);
   // Snapshot bytes once; decoder must attest to this exact snapshot via SHA/size.
   const bytes=Buffer.from(source.bytes),mime=signature(bytes),ext=typeof source.filename==='string'?path.extname(source.filename).toLowerCase():'';

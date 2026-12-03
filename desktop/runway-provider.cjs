@@ -89,10 +89,11 @@ class RunwayProvider{
    try{
     const controller=new AbortController(),timeoutMs=Math.min(this.apiTimeoutMs,method==='POST'?180000:15000);let r;
     try{const work=()=>this.request({url,method,headers:{Authorization:'Bearer '+secret,'X-Runway-Version':VERSION,'Content-Type':'application/json'},body,phase:method==='POST'?'submit':'query',timeoutMs,maxBytes:65536,automaticPostRetries:0,signal:controller.signal});r=(await timedNext({next:async()=>({done:false,value:await work()})},{ms:timeoutMs})).value;}finally{controller.abort();}
-    if(!Buffer.isBuffer(r?.body)||r.body.length>65536)fail('RUNWAY_RESPONSE_INVALID');
-    let parsed;try{parsed=JSON.parse(r.body.toString('utf8'));}catch{fail('RUNWAY_RESPONSE_INVALID');}
-    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))fail('RUNWAY_RESPONSE_INVALID');
-    const d=diagnostic(r,parsed);if(r.status!==200)fail('RUNWAY_HTTP',d);
+    let parsed=null;if(Buffer.isBuffer(r?.body)&&r.body.length<=65536){try{parsed=JSON.parse(r.body.toString('utf8'));}catch{}}
+    const d=diagnostic(r,parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:null);
+    if(Number.isInteger(r?.status)&&r.status!==200)fail('RUNWAY_HTTP',d);
+    if(!Buffer.isBuffer(r?.body)||r.body.length>65536||!parsed||typeof parsed!=='object'||Array.isArray(parsed))fail('RUNWAY_RESPONSE_INVALID',d);
+    if(r.status!==200)fail('RUNWAY_HTTP',d);
     if(secrets.contains(parsed))fail('RUNWAY_SENSITIVE_RESPONSE');
     const result=consume(parsed);return secrets.assertSafe({ok:true,value:{...result,...d,providerCode:d.providerCode??result.providerCode??null}});
    }catch(e){

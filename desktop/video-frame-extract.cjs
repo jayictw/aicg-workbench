@@ -114,7 +114,7 @@ async function extractFirstFrame(host, params, options = {}) {
   if (sourceNode.kind === 'asset.video') {
     mediaVersionId = sourceNode.payload?.mediaVersionId ?? null;
   } else if (sourceNode.kind === 'generate.video' || sourceNode.kind === 'output.video') {
-    const rid = sourceNode.payload?.selectedResultId ?? sourceNode.payload?.previewResultId ?? sourceNode.payload?.resultId;
+    const rid = sourceNode.payload?.previewResultId ?? sourceNode.payload?.selectedResultId ?? sourceNode.payload?.resultId;
     const res = rid ? s.graph.results?.[rid] : null;
     mediaVersionId = res?.mediaVersionId ?? null;
   }

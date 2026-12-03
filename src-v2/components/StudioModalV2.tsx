@@ -303,6 +303,7 @@ export function StudioModalV2({
           if (old && r.sceneRevision < old.sceneRevision) return;
           setRecord(r);
           setScene(r.scene ?? initial());
+          setRedoId(null);
         })
         .catch(e => {
           if (alive) setStatus(e.message);
@@ -534,7 +535,7 @@ export function StudioModalV2({
     }
     renderedRequests.current.add(renderRequest.requestId);
     void action('agent-export', renderRequest);
-  }, [renderRequest, ready, record, fatal, unsupported, overCapacity, draft, contentLocked]);
+  }, [renderRequest, ready, record, fatal, unsupported, overCapacity, draft, contentLocked, busy, studioId]);
 
   async function action(kind: 'apply' | 'export' | 'retry' | 'agent-export', request: any = null) {
     if (
@@ -547,10 +548,13 @@ export function StudioModalV2({
       unsupported ||
       ((uncertain || partial) && kind !== 'retry')
     ) {
+      if (kind === 'agent-export' && request?.requestId) {
+        void adapter.failStudioRender?.({ requestId: request.requestId, code: 'STUDIO_RENDER_FAILED' });
+      }
       return;
     }
     const invalid =
-      kind !== 'retry'
+      kind !== 'retry' && kind !== 'agent-export'
         ? Array.from(shellRef.current?.querySelectorAll<HTMLInputElement>('input:invalid') ?? []).find(
             el =>
               !el.validity ||

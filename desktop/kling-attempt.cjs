@@ -55,7 +55,7 @@ class KlingAttempt{
  async acceptResult(operationId,r){
   const a=this.withJournal(()=>this.journal.query(operationId));if(a.result)return;if(['failed','cancelled','incomplete','requires_action','requires_continuation'].includes(r.remoteStatus)){this.change(operationId,{state:'failed',downloadPending:false});return;}
   if(r.hasOutput){try{const result=await this.provider.download(a.taskId,path.join(this.root,'results'),a.plan.mediaKind,{...a.plan.summary.parameters,...(['FIRST_FRAME','FIRST_LAST_FRAME'].includes(a.plan.summary.mode)?{inputAspectRatio:a.plan.summary.images[0].width/a.plan.summary.images[0].height}:{})});this.change(operationId,{state:'succeeded',result,downloadPending:false});}
-   catch(e){if(this.journal.failed)throw e;this.change(operationId,{downloadPending:true,diagnostics:{...a.diagnostics,...this.error(e),httpStatus:a.diagnostics?.httpStatus??null,requestId:a.diagnostics?.requestId??null}});}}
+   catch(e){if(this.journal.failed)throw e;const err=this.error(e);this.change(operationId,{downloadPending:true,diagnostics:{...a.diagnostics,...err,httpStatus:err.httpStatus??a.diagnostics?.httpStatus??null,requestId:err.requestId??a.diagnostics?.requestId??null}});}}
  }
  view(a){
   const status=a.result?'COMPLETED':a.state==='cancelled-before-send'?'CANCELLED':a.downloadPending?'DOWNLOAD_PENDING':a.state==='queued'?'ACCEPTED':a.state==='failed'?'FAILED':a.state==='succeeded'?'COMPLETED':'SUBMISSION_UNKNOWN';

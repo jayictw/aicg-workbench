@@ -3,7 +3,7 @@ import { X, Sparkles, Check, Power, ShieldCheck, Box, Copy, RefreshCw } from 'lu
 import { ui, useUiLocale } from '../../shared/ui-locale.mjs';
 import { describeCanvasChange } from '../../shared/agent-description.mjs';
 import { connectionState } from '../../shared/connection-state.mjs';
-import { api, roleLabel, type Any } from '../api';
+import { api, roleLabel, copyText, type Any } from '../api';
 
 type AgentHubModalProps = {
   open: boolean;
@@ -25,6 +25,7 @@ export function AgentHubModal({
   useUiLocale(React);
   const [status, setStatus] = useState<Any | null>(null);
   const [persistence, setPersistence] = useState<Any | null>(null);
+  const [mcpClients, setMcpClients] = useState<Any[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [blenderInfo, setBlenderInfo] = useState<Any | null>(null);
@@ -47,10 +48,15 @@ export function AgentHubModal({
   const refresh = async () => {
     const ticket = ++epochRef.current;
     try {
-      const [r, pers] = await Promise.all([api.agentStatus(), api.libraryPersistenceStatus()]);
+      const [r, pers, mcp] = await Promise.all([
+        api.agentStatus(),
+        api.libraryPersistenceStatus(),
+        api.mcpClientSettings ? api.mcpClientSettings().catch(() => null) : Promise.resolve(null)
+      ]);
       if (ticket !== epochRef.current) return;
       if (r?.ok) setStatus(r.value);
       if (pers?.ok) setPersistence(pers.value);
+      if (mcp?.ok && Array.isArray(mcp.value?.clients)) setMcpClients(mcp.value.clients);
     } catch {}
   };
 
@@ -69,6 +75,11 @@ export function AgentHubModal({
   if (!open) return null;
 
   const view = connectionState(status);
+  const hasActiveAuthorizedClient =
+    mcpClients !== null ? mcpClients.some((c: Any) => !c.revoked && !c.expired) : null;
+  const isAssistantUnconfigured =
+    status?.connection?.configured === false ||
+    (hasActiveAuthorizedClient === false && view.kind !== 'connected' && view.kind !== 'connecting');
   const proposals: Any[] = status?.proposals ?? [];
   const pendingProposals = proposals.filter(p => p.status === 'pending');
 
@@ -130,7 +141,7 @@ export function AgentHubModal({
                   ? ui('AI 助手已连接')
                   : view.kind === 'connecting'
                     ? ui('等待助手接入')
-                    : status?.connection?.configured === false
+                    : isAssistantUnconfigured
                       ? ui('尚未授权助手')
                       : ui('当前未开启协作')}
               </span>
@@ -140,7 +151,7 @@ export function AgentHubModal({
             </div>
 
             <div style={{ display: 'flex', gap: 8 }}>
-              {status?.connection?.configured === false ? (
+              {isAssistantUnconfigured ? (
                 <button
                   type="button"
                   className="v2-primary"
@@ -395,14 +406,18 @@ export function AgentHubModal({
               <button
                 type="button"
                 style={{ fontSize: 12 }}
-                onClick={() => {
+                onClick={async () => {
                   const prompt = ui(
                     '请先调用 AICG MCP 的 canvas_dropoff_info 获取本会话交接盒目录，按 skills/aicg-blender-previz/SKILL.md 规范使用本机 Blender 渲染 5 秒 24fps clay 720p（1280x720）白模运镜 MP4 及第 0 帧 PNG，调用 canvas_dropoff_stage 通过 Seedance 2.5 合规预检后，用 canvas_context_execute (import_uploads) 导入当前画布。'
                   );
-                  void navigator.clipboard?.writeText(prompt);
-                  setPrevizCopied(true);
-                  setNotice(ui('已复制预演指令'));
-                  setTimeout(() => setPrevizCopied(false), 2000);
+                  const ok = await copyText(prompt);
+                  if (ok) {
+                    setPrevizCopied(true);
+                    setNotice(ui('已复制预演指令'));
+                    setTimeout(() => setPrevizCopied(false), 2000);
+                  } else {
+                    setNotice(ui('复制失败，请手动选中文本框内容按 Ctrl+C 复制'));
+                  }
                 }}
               >
                 {previzCopied ? <Check size={12} /> : <Copy size={12} />}

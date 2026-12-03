@@ -11,6 +11,8 @@ export const SEEDANCE_25_VIDEO_CONTRACT = Object.freeze({
   maxFileBytes: 200_000_000,
   minDimension: 300,
   maxDimension: 6000,
+  localImportMaxLongEdge: 3840,
+  localImportMaxShortEdge: 2160,
   minAspectRatio: 0.4,
   maxAspectRatio: 2.5,
   minPixels: 407_696,
@@ -97,6 +99,13 @@ export function evaluateV2VCompatibility(meta) {
       fix: `Use ${suggestDimensions(width, height)}.`
     });
   } else {
+    if (Math.max(width, height) > C.localImportMaxLongEdge || Math.min(width, height) > C.localImportMaxShortEdge) {
+      issues.push({
+        code: 'LOCAL_IMPORT_DIMENSION',
+        message: `Dimensions ${width}x${height} exceed local MP4 import decoder ceiling (${C.localImportMaxLongEdge}x${C.localImportMaxShortEdge}).`,
+        fix: `Scale down to <= ${C.localImportMaxLongEdge}x${C.localImportMaxShortEdge}, e.g. ${suggestDimensions(width, height)}.`
+      });
+    }
     if (width % 2 !== 0 || height % 2 !== 0) {
       issues.push({
         code: 'BP_MEDIA_GEOMETRY',

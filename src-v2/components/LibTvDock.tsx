@@ -13,7 +13,7 @@ import {
   Loader2,
   Link2
 } from 'lucide-react';
-import { ui, uiFeedback, uiDetails, useUiLocale } from '../../shared/ui-locale.mjs';
+import { ui, uiFeedback, uiDetails, sanitizeUiDetails, useUiLocale } from '../../shared/ui-locale.mjs';
 import { effectiveInput, validateConnection } from '../../shared/core.mjs';
 import {
   modelChoice,
@@ -43,6 +43,25 @@ const formatRatioLabel = (v: any) => {
   const s = String(v);
   return RATIO_FRIENDLY_LABELS[s] ? ui(RATIO_FRIENDLY_LABELS[s]) : s;
 };
+
+function pruneParamsForCap(rawParams: Any | null | undefined, targetCap: Any | null | undefined): Any {
+  if (!rawParams || typeof rawParams !== 'object' || !targetCap?.parameters) return {};
+  const out: Any = {};
+  for (const [k, v] of Object.entries(rawParams)) {
+    const rule = targetCap.parameters[k];
+    if (!rule) continue;
+    if (rule.type && typeof v !== rule.type) continue;
+    if (Array.isArray(rule.enum) && !rule.enum.includes(v)) continue;
+    if (typeof v === 'number') {
+      const min = rule.minimum ?? rule.min;
+      const max = rule.maximum ?? rule.max;
+      if (min !== undefined && v < min) continue;
+      if (max !== undefined && v > max) continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
 
 type LibTvDockProps = {
   graph: Any;
@@ -90,6 +109,14 @@ export function LibTvDock({
   const [confirmTarget, setConfirmTarget] = useState<Any | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [taskFeedback, setTaskFeedback] = useState<{
+    status: string;
+    diagnostic: string;
+    httpStatus?: number | null;
+    providerCode?: string | null;
+    providerMessage?: string | null;
+    requestId?: string | null;
+  } | null>(null);
 
   const loadEpoch = useRef(0);
   const lastWiredSig = useRef<string | null>(null);
@@ -97,17 +124,22 @@ export function LibTvDock({
   const lastRouteScope = useRef('');
 
   // Saved inline prompt from graph
+  const isExternalOnlyPrompt = node.payload.promptMode === 'external';
   const savedInlinePrompt = graph.textVersions?.[node.payload.inlineTextVersionId]?.text ?? '';
   let effective: Any = { prompt: savedInlinePrompt };
   try {
     effective = effectiveInput(graph, node);
   } catch {}
-  const promptDirty = promptText !== savedInlinePrompt;
+  const promptDirty = !isExternalOnlyPrompt && promptText !== savedInlinePrompt;
 
   // Sync promptText when switching node or when graph inline prompt changes externally
   useEffect(() => {
     setPromptText(savedInlinePrompt);
   }, [nodeId, savedInlinePrompt]);
+
+  useEffect(() => {
+    setTaskFeedback(null);
+  }, [nodeId]);
 
   // Load model config snapshot
   useEffect(() => {
@@ -161,21 +193,48 @@ export function LibTvDock({
     node.payload.providerInputSelection?.defaults !== undefined
       ? node.payload.providerInputSelection.defaults
       : snapshot?.defaults?.[routeId] ?? {};
-  const parts = providerTaskValues(
-    cap,
-    savedDefaults,
-    explicit,
-    form.state.providerDimensions[paramKey]
+  const hasBflDimModes = Boolean(
+    cap?.parameters?.width &&
+      cap?.parameters?.height &&
+      (cap?.parameters?.resolution || cap?.parameters?.aspect_ratio)
   );
+  const hasMiniMaxDimModes = Boolean(
+    cap?.parameters?.size &&
+      !cap?.parameters?.size?.enum &&
+      cap?.parameters?.area &&
+      cap?.parameters?.aspect_ratio
+  );
+  const hasDualDimensions = hasBflDimModes || hasMiniMaxDimModes;
+  const dimMode: 'preset' | 'custom' | undefined = hasDualDimensions
+    ? form.state.providerDimensions[paramKey] ??
+      (hasMiniMaxDimModes
+        ? explicit.size && explicit.size !== 'auto'
+          ? 'custom'
+          : 'preset'
+        : explicit.width !== undefined || explicit.height !== undefined
+          ? 'custom'
+          : 'preset')
+    : undefined;
+  const parts = providerTaskValues(cap, savedDefaults, explicit, dimMode);
   const parameters = parts.values;
   const key = taskSettingsKey(node);
   const locked = disabled || busy;
 
   // Report draft status to parent (only when form or prompt has unsaved local edits)
   const hasAnyLocalDraft = form.state.inputDirty || promptDirty;
+  const inputDirtyRef = useRef(form.state.inputDirty);
+  inputDirtyRef.current = form.state.inputDirty;
+  const onDraftRef = useRef(onDraft);
+  onDraftRef.current = onDraft;
   useEffect(() => {
-    onDraft(nodeId, hasAnyLocalDraft);
+    onDraftRef.current(nodeId, hasAnyLocalDraft);
   }, [nodeId, hasAnyLocalDraft]);
+  useEffect(() => {
+    return () => {
+      // Ephemeral promptText state is discarded on unmount/node-switch; keep draft flag only if persistent form state is dirty.
+      onDraftRef.current(nodeId, inputDirtyRef.current);
+    };
+  }, [nodeId]);
 
   // Load UI context and auto-sync wired canvas edges
   useEffect(() => {
@@ -244,7 +303,10 @@ export function LibTvDock({
             providerBank: bankFromWired(form.state.providerBank),
             providerParams: {
               ...form.state.providerParams,
-              [`${routeId}|${wired.recommendedMode}`]: saved?.parameters ?? {}
+              [`${routeId}|${wired.recommendedMode}`]: pruneParamsForCap(
+                saved?.parameters,
+                routeCaps?.[wired.recommendedMode]
+              )
             },
             baseSelectionKey: key,
             inputDirty: true
@@ -284,7 +346,7 @@ export function LibTvDock({
   const materials = (context?.byteplusMaterials ?? []).filter(
     (m: Any) => m.reference?.mediaKind === 'image'
   );
-  const completedResults = [
+  const allProviderTasks = [
     ...(context?.geminiTasks ?? []),
     ...(context?.openaiTasks ?? []),
     ...(context?.wanTasks ?? []),
@@ -293,16 +355,50 @@ export function LibTvDock({
     ...(context?.minimaxTasks ?? []),
     ...(context?.bflTasks ?? []),
     ...(context?.runwayTasks ?? [])
-  ].filter((t: Any) => t?.status === 'COMPLETED' && t?.result?.verified && t?.operationId);
+  ]
+    .filter((t: Any) => Boolean(t?.operationId))
+    .sort((a: Any, b: Any) => String(b?.createdAt ?? '').localeCompare(String(a?.createdAt ?? '')));
+  const completedResults = allProviderTasks.filter(
+    (t: Any) => t?.status === 'COMPLETED' && t?.result?.verified
+  );
+  const pendingTasks = allProviderTasks.filter((t: Any) =>
+    ['ACCEPTED', 'DOWNLOAD_PENDING', 'SUBMISSION_UNKNOWN', 'PERSISTENCE_BLOCKED'].includes(t?.status)
+  );
+  const pollablePending = pendingTasks.filter(
+    (t: Any) =>
+      ['ACCEPTED', 'DOWNLOAD_PENDING'].includes(t?.status) &&
+      t?.taskIdKind !== 'LOCAL_RESULT_REFERENCE'
+  );
+  const [pollingOpId, setPollingOpId] = useState<string | null>(null);
+  const pollingInFlight = useRef(false);
+
+  const refreshContextNow = async (targetGraph: Any = graph) => {
+    try {
+      const fresh = await unwrap(
+        api.apiUiContext({
+          projectId: targetGraph.projectId,
+          graphId: targetGraph.graphId,
+          nodeId,
+          expectedRevision: targetGraph.revision
+        })
+      );
+      setContext(fresh);
+      return fresh;
+    } catch {
+      return null;
+    }
+  };
 
   const onCanvasShas = new Set(
-    Object.values(graph.mediaVersions ?? {})
-      .map((m: any) => m?.sha256)
+    Object.values(graph.results ?? {})
+      .filter((r: any) => r?.producerNodeId === nodeId && r?.mediaStatus === 'ready')
+      .map((r: any) => graph.mediaVersions?.[r.mediaVersionId]?.sha256)
       .filter(Boolean)
   );
 
   const patchDirty = (patch: Any) => {
     setError('');
+    setTaskFeedback(null);
     form.patch({ ...patch, inputDirty: true });
   };
 
@@ -362,9 +458,19 @@ export function LibTvDock({
       contentSha256: ref.contentSha256,
       role
     };
-    const nextList = ['FIRST_FRAME', 'FIRST_LAST_FRAME'].includes(mode)
-      ? [...selected.filter((p: Any) => p.role !== role), pick]
-      : [...selected.filter((p: Any) => p.assetNodeId !== assetNodeId), pick];
+    const allowSameFirstLast = Boolean(cap?.inputCount?.allowSameAssetFirstLast);
+    const nextList =
+      mode === 'FIRST_FRAME'
+        ? [pick]
+        : mode === 'FIRST_LAST_FRAME'
+          ? [
+              ...selected.filter(
+                (p: Any) =>
+                  p.role !== role && (allowSameFirstLast || p.assetNodeId !== assetNodeId)
+              ),
+              pick
+            ]
+          : [...selected.filter((p: Any) => p.assetNodeId !== assetNodeId), pick];
     patchDirty({ providerBank: { ...form.state.providerBank, [paramKey]: nextList } });
     setPopover('none');
 
@@ -388,7 +494,13 @@ export function LibTvDock({
     const existingOnPort = (graph.edges ?? []).filter(
       (e: Any) => e.relation === 'input' && e.target?.nodeId === nodeId && e.target?.portId === targetPort.id
     );
-    if (existingOnPort.some((e: Any) => e.source?.nodeId === assetNodeId && e.role === edgeRole)) {
+    const existingMatch = existingOnPort.find(
+      (e: Any) => e.source?.nodeId === assetNodeId && e.role === edgeRole
+    );
+    if (existingMatch) {
+      if (existingMatch.binding?.mediaRef?.mediaVersionId !== ref.mediaVersionId) {
+        await onCommand({ type: 'edge.rebind', edgeId: existingMatch.id }, ui('已将画布连线更新为最新版本'));
+      }
       return;
     }
     const replaceEdge =
@@ -528,8 +640,32 @@ export function LibTvDock({
       form.patch({ inputDirty: false, baseSelectionKey: desiredKey });
     }
     onDraft(nodeId, false);
-    api.draft(false);
     return latestGraph;
+  }
+
+  async function handleSavePromptOnly(): Promise<boolean> {
+    if (!promptDirty) return true;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await onCommand(
+        {
+          type: 'generation.configure',
+          nodeId,
+          text: promptText,
+          promptMode: node.payload.promptMode
+        },
+        ui('提示词已更新')
+      );
+      if (!r?.state?.graph) return false;
+      onDraft(nodeId, inputDirtyRef.current);
+      return true;
+    } catch (e: any) {
+      setError(e.code ?? 'PROMPT_SAVE_FAILED');
+      return false;
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleSaveSettingsOnly() {
@@ -553,6 +689,7 @@ export function LibTvDock({
     }
     setBusy(true);
     setError('');
+    setTaskFeedback(null);
     try {
       const latestGraph = await commitDraftsIfNeeded();
       const freshTarget = {
@@ -606,6 +743,7 @@ export function LibTvDock({
     if (!confirmPreview || !confirmTarget) return;
     setBusy(true);
     setError('');
+    setTaskFeedback(null);
     const p = confirmPreview;
     const t = confirmTarget;
     setConfirmPreview(null);
@@ -613,7 +751,9 @@ export function LibTvDock({
     try {
       const res = await unwrap(api.apiUiSubmit({ target: t, previewId: p.previewId }));
       if (res?.canvasImported) window.dispatchEvent(new Event('c5-state-changed'));
+      else void refreshContextNow();
       if (res?.status === 'COMPLETED') {
+        setTaskFeedback(null);
         onNotify(
           res.canvasImported
             ? ui('生成完成！结果已自动加入画布，记得点右上角「保存」')
@@ -621,11 +761,170 @@ export function LibTvDock({
               ? ui('该生成结果已在画布中')
               : ui('生成已完成并保存，可在「更多 → 已完成结果」导入画布')
         );
+      } else if (res?.status === 'ACCEPTED') {
+        setTaskFeedback(null);
+        onNotify(ui('任务已提交云端，正在自动查询生成进度…'));
+      } else if (
+        res?.status === 'FAILED' ||
+        res?.status === 'SUBMISSION_UNKNOWN' ||
+        res?.status === 'DOWNLOAD_PENDING' ||
+        res?.status === 'PERSISTENCE_BLOCKED'
+      ) {
+        const safeProviderMsg =
+          typeof res?.providerMessage === 'string' && res.providerMessage.trim()
+            ? sanitizeUiDetails(res.providerMessage.trim())
+            : null;
+        setTaskFeedback({
+          status: res.status,
+          diagnostic: res.diagnostic ?? '',
+          httpStatus: Number.isInteger(res?.httpStatus) ? res.httpStatus : null,
+          providerCode: typeof res?.providerCode === 'string' ? res.providerCode : null,
+          providerMessage: safeProviderMsg,
+          requestId: typeof res?.requestId === 'string' ? res.requestId : null
+        });
+        const baseMsg = res?.diagnostic ? ui(res.diagnostic) : ui('生成任务未完成');
+        const detailParts = [
+          Number.isInteger(res?.httpStatus) ? `HTTP ${res.httpStatus}` : '',
+          typeof res?.providerCode === 'string' ? res.providerCode : '',
+          safeProviderMsg ?? ''
+        ].filter(Boolean);
+        onNotify(detailParts.length ? `${baseMsg}: ${detailParts.join(' · ')}` : baseMsg, true);
       } else if (res?.diagnostic) {
         onNotify(ui(res.diagnostic));
       }
     } catch (e: any) {
       setError(e.code ?? 'TASK_SETTINGS_INVALID');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRecoverTask(operationId: string, { silent = false } = {}) {
+    if (!operationId || pollingInFlight.current) return;
+    pollingInFlight.current = true;
+    setPollingOpId(operationId);
+    if (!silent) {
+      setBusy(true);
+      setError('');
+    }
+    try {
+      const res = await unwrap(
+        api.apiUiRecover({
+          target: {
+            projectId: graph.projectId,
+            graphId: graph.graphId,
+            nodeId,
+            expectedRevision: graph.revision
+          },
+          operationId
+        })
+      );
+      if (res?.canvasImported) {
+        window.dispatchEvent(new Event('c5-state-changed'));
+      } else {
+        await refreshContextNow();
+      }
+      if (res?.status === 'COMPLETED') {
+        setTaskFeedback(null);
+        onNotify(
+          res.canvasImported
+            ? ui('生成完成！结果已自动加入画布，记得点右上角「保存」')
+            : res.canvasAlreadyImported
+              ? ui('该生成结果已在画布中')
+              : ui('生成已完成并保存，可在「更多 → 已完成结果」导入画布')
+        );
+      } else if (res?.status === 'FAILED') {
+        const safeProviderMsg =
+          typeof res?.providerMessage === 'string' && res.providerMessage.trim()
+            ? sanitizeUiDetails(res.providerMessage.trim())
+            : null;
+        setTaskFeedback({
+          status: res.status,
+          diagnostic: res.diagnostic ?? '',
+          httpStatus: Number.isInteger(res?.httpStatus) ? res.httpStatus : null,
+          providerCode: typeof res?.providerCode === 'string' ? res.providerCode : null,
+          providerMessage: safeProviderMsg,
+          requestId: typeof res?.requestId === 'string' ? res.requestId : null
+        });
+        onNotify(res?.diagnostic ? ui(res.diagnostic) : ui('生成任务未完成'), true);
+      } else if (!silent) {
+        onNotify(res?.diagnostic ? ui(res.diagnostic) : ui('任务仍在云端处理中，请稍候…'));
+      }
+    } catch (e: any) {
+      const code = String(e?.code ?? '');
+      if (!silent || (!code.endsWith('_POLL_TOO_SOON') && code !== 'DRAFT_UNCOMMITTED' && code !== 'REVISION_CONFLICT')) {
+        if (!silent) setError(code || 'UI_ERROR');
+      }
+    } finally {
+      pollingInFlight.current = false;
+      setPollingOpId(null);
+      if (!silent) setBusy(false);
+    }
+  }
+
+  async function handleDismissSyncTask(operationId: string) {
+    if (!api.apiUiDismissSync) return;
+    setError('');
+    setBusy(true);
+    try {
+      await unwrap(
+        api.apiUiDismissSync({
+          target: {
+            projectId: graph.projectId,
+            graphId: graph.graphId,
+            nodeId,
+            expectedRevision: graph.revision
+          },
+          operationId
+        })
+      );
+      await refreshContextNow();
+      onNotify(ui('已放弃该异常记录并解锁节点，可重新发起生成'));
+    } catch (e: any) {
+      setError(String(e?.code ?? 'UI_ERROR'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Polite background polling for async ACCEPTED / DOWNLOAD_PENDING provider tasks
+  const firstPollableOpId = pollablePending[0]?.operationId ?? '';
+  const firstPollableProto = String(pollablePending[0]?.snapshot?.protocol ?? '');
+  useEffect(() => {
+    if (!firstPollableOpId || isBytePlusTyped || disabled || busy || hasAnyLocalDraft) return;
+    const intervalMs =
+      firstPollableProto === 'WAN_OFFICIAL'
+        ? 16000
+        : firstPollableProto === 'MINIMAX_OFFICIAL'
+          ? 11000
+          : firstPollableProto === 'BFL_OFFICIAL'
+            ? 3000
+            : 6000;
+    const timer = window.setTimeout(() => {
+      void handleRecoverTask(firstPollableOpId, { silent: true });
+    }, intervalMs);
+    return () => window.clearTimeout(timer);
+  }, [firstPollableOpId, firstPollableProto, isBytePlusTyped, disabled, busy, hasAnyLocalDraft, pollingOpId, graph.revision]);
+
+  async function handleRebindStaleEdges() {
+    const stale = wired.staleWiredEdges ?? [];
+    if (!stale.length) return;
+    setBusy(true);
+    setError('');
+    try {
+      const op =
+        stale.length === 1
+          ? { type: 'edge.rebind', edgeId: stale[0].edgeId }
+          : {
+              type: 'transaction.batch',
+              operations: stale.map((s: Any) => ({ type: 'edge.rebind', edgeId: s.edgeId }))
+            };
+      const r = await onCommand(op, ui('已将画布连线更新为最新版本'));
+      if (r?.state?.graph) {
+        await refreshContextNow(r.state.graph);
+      }
+    } catch (e: any) {
+      setError(e?.code ?? 'UI_ERROR');
     } finally {
       setBusy(false);
     }
@@ -677,6 +976,33 @@ export function LibTvDock({
   const audioKey = cap?.parameters?.generate_audio ? 'generate_audio' : cap?.parameters?.audio ? 'audio' : null;
   const audioLockedOnly = Boolean(audioRule?.enum && audioRule.enum.length <= 1);
 
+  const setDimMode = (nextMode: 'preset' | 'custom') => {
+    const nextExplicit: Record<string, any> = { ...explicit };
+    if (hasMiniMaxDimModes) {
+      if (nextMode === 'custom') {
+        delete nextExplicit.area;
+        delete nextExplicit.aspect_ratio;
+        if (!nextExplicit.size || nextExplicit.size === 'auto') nextExplicit.size = '1024x1024';
+      } else {
+        delete nextExplicit.size;
+      }
+    } else if (hasBflDimModes) {
+      if (nextMode === 'custom') {
+        delete nextExplicit.resolution;
+        delete nextExplicit.aspect_ratio;
+        if (nextExplicit.width === undefined) nextExplicit.width = 1024;
+        if (nextExplicit.height === undefined) nextExplicit.height = 1024;
+      } else {
+        delete nextExplicit.width;
+        delete nextExplicit.height;
+      }
+    }
+    patchDirty({
+      providerDimensions: { ...form.state.providerDimensions, [paramKey]: nextMode },
+      providerParams: { ...form.state.providerParams, [paramKey]: nextExplicit }
+    });
+  };
+
   const extraParams = Object.entries(cap?.parameters ?? {}).filter(
     ([k]) =>
       ![
@@ -690,19 +1016,27 @@ export function LibTvDock({
         'ratio',
         'aspect_ratio',
         ...(resKey === 'size' ? ['size'] : []),
+        ...(hasBflDimModes && dimMode === 'preset' ? ['width', 'height'] : []),
+        ...(hasMiniMaxDimModes && dimMode === 'preset' ? ['size'] : []),
         'generate_audio',
         'audio'
       ].includes(k)
   );
 
-  // Duration presets & bounds
+  // Duration presets & bounds (Wan 3.0 uses -1 for auto; 0 and 1 are invalid)
   const durMin = durRule?.minimum ?? durRule?.min;
   const durMax = durRule?.maximum ?? durRule?.max;
   const durStep = durRule?.step ?? 1;
+  const hasAutoDuration = durMin === -1;
   const durPresets = durRule?.enum
     ? durRule.enum.filter((x: any) => typeof x === 'number')
     : durRule
-      ? [...new Set([5, 8, 10, 12, 15].filter(v => (durMin === undefined || v >= durMin) && (durMax === undefined || v <= durMax)))]
+      ? [
+          ...(hasAutoDuration ? [-1] : []),
+          ...[5, 8, 10, 12, 15].filter(
+            v => (durMin === undefined || v >= durMin) && (durMax === undefined || v <= durMax)
+          )
+        ]
       : [];
 
   return (
@@ -729,6 +1063,78 @@ export function LibTvDock({
             )}
           </div>
         )}
+
+        {/* Upstream New-Version Stale Edge Banner */}
+        {!isBytePlusTyped && wired.hasStaleWiredEdges && (
+          <div className="v2-dock-warning" role="alert">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <AlertTriangle size={14} style={{ color: 'var(--v2-warn)' }} />
+              {ui('上游连线素材已更新为新版本（{count} 条连线仍固定旧版），请先更新连线。', {
+                count: wired.staleWiredEdges.length
+              })}
+            </span>
+            <button
+              type="button"
+              style={{ minHeight: 26, fontSize: 12 }}
+              disabled={locked}
+              onClick={() => void handleRebindStaleEdges()}
+            >
+              {ui('更新连线至最新版')}
+            </button>
+          </div>
+        )}
+
+        {/* Active Async / Recoverable Provider Tasks Banner */}
+        {!isBytePlusTyped && pendingTasks.length > 0 && (() => {
+          const headTask = pendingTasks[0];
+          const isUnrecoverableSync =
+            headTask.status === 'DOWNLOAD_PENDING' && headTask.taskIdKind === 'LOCAL_RESULT_REFERENCE';
+          return (
+            <div className="v2-dock-warning" role="status">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {pollablePending.length > 0 ? (
+                  <Loader2 size={14} className="v2-spin" />
+                ) : (
+                  <AlertTriangle size={14} style={{ color: 'var(--v2-warn)' }} />
+                )}
+                {headTask.status === 'ACCEPTED'
+                  ? ui('{model} 正在云端生成中，完成后会自动加入画布…', {
+                      model: headTask.snapshot?.modelName ?? headTask.snapshot?.protocol ?? ''
+                    })
+                  : isUnrecoverableSync
+                    ? ui('{model} 同步图片核验未通过且无远程查询接口；请确认放弃后解锁节点（不会自动重试）。', {
+                        model: headTask.snapshot?.modelName ?? headTask.snapshot?.protocol ?? ''
+                      })
+                    : headTask.status === 'DOWNLOAD_PENDING'
+                      ? ui('{model} 生成结果等待下载，可点击重试拉取。', {
+                          model: headTask.snapshot?.modelName ?? headTask.snapshot?.protocol ?? ''
+                        })
+                      : ui('{model} 上一次提交状态未知，请先查询原任务进度（不会重复扣费）。', {
+                          model: headTask.snapshot?.modelName ?? headTask.snapshot?.protocol ?? ''
+                        })}
+              </span>
+              {isUnrecoverableSync ? (
+                <button
+                  type="button"
+                  style={{ minHeight: 26, fontSize: 12 }}
+                  disabled={locked}
+                  onClick={() => void handleDismissSyncTask(headTask.operationId)}
+                >
+                  {ui('放弃并解锁节点')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  style={{ minHeight: 26, fontSize: 12 }}
+                  disabled={locked || pollingOpId === headTask.operationId}
+                  onClick={() => void handleRecoverTask(headTask.operationId)}
+                >
+                  {pollingOpId === headTask.operationId ? ui('查询中…') : ui('查询进度 / 恢复结果')}
+                </button>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Row 1: Visual Thumbnail Reference Slots + Direct Editable Prompt */}
         <div className="v2-dock-top">
@@ -795,6 +1201,32 @@ export function LibTvDock({
                     {ui('已连 {count} 图', { count: wired.wiredAssetIds.length })}
                   </span>
                 )}
+                {isExternalOnlyPrompt && (
+                  <>
+                    <span className="v2-badge" style={{ fontSize: 10.5 }}>
+                      {ui('外部文字连线')}
+                    </span>
+                    <button
+                      type="button"
+                      className="v2-ghost"
+                      style={{ minHeight: 20, padding: '0 6px', fontSize: 11 }}
+                      disabled={locked}
+                      onClick={() =>
+                        void onCommand(
+                          {
+                            type: 'generation.configure',
+                            nodeId,
+                            text: effective.prompt ?? '',
+                            promptMode: 'inline'
+                          },
+                          ui('已切换为框内提示词')
+                        )
+                      }
+                    >
+                      {ui('改为框内编辑')}
+                    </button>
+                  </>
+                )}
               </div>
               <button
                 type="button"
@@ -812,9 +1244,18 @@ export function LibTvDock({
               rows={2}
               maxLength={32000}
               disabled={locked}
-              placeholder={isVideo ? ui('描述你想生成的画面、动作与镜头语言…') : ui('描述你想创作的画面内容与风格…')}
-              value={promptText}
-              onChange={e => setPromptText(e.target.value)}
+              readOnly={isExternalOnlyPrompt}
+              placeholder={
+                isExternalOnlyPrompt
+                  ? ui('当前使用外部文字连线作为提示词；点上方「改为框内编辑」可直接在框内修改。')
+                  : isVideo
+                    ? ui('描述你想生成的画面、动作与镜头语言…')
+                    : ui('描述你想创作的画面内容与风格…')
+              }
+              value={isExternalOnlyPrompt ? (effective.prompt ?? '') : promptText}
+              onChange={e => {
+                if (!isExternalOnlyPrompt) setPromptText(e.target.value);
+              }}
             />
           </div>
         </div>
@@ -885,6 +1326,29 @@ export function LibTvDock({
                 <X size={14} />
               </button>
             </div>
+            {hasDualDimensions && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12 }}>
+                <span className="v2-muted">{ui('尺寸模式')}</span>
+                <div className="v2-dur-group">
+                  <button
+                    type="button"
+                    className={'v2-dur-btn' + (dimMode !== 'custom' ? ' is-active' : '')}
+                    disabled={locked}
+                    onClick={() => setDimMode('preset')}
+                  >
+                    {ui('预设比例 / 分辨率')}
+                  </button>
+                  <button
+                    type="button"
+                    className={'v2-dur-btn' + (dimMode === 'custom' ? ' is-active' : '')}
+                    disabled={locked}
+                    onClick={() => setDimMode('custom')}
+                  >
+                    {ui('自定义像素尺寸')}
+                  </button>
+                </div>
+              </div>
+            )}
             {extraParams.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-end' }}>
                 {extraParams.map(([k, rule]: [string, any]) => {
@@ -925,7 +1389,7 @@ export function LibTvDock({
                         >
                           {rule.enum.map((opt: any) => (
                             <option key={String(opt)} value={String(opt)}>
-                              {String(opt)}
+                              {String(opt) === 'auto' ? ui('自动') : String(opt)}
                             </option>
                           ))}
                         </select>
@@ -980,6 +1444,50 @@ export function LibTvDock({
                     </label>
                   );
                 })}
+              </div>
+            )}
+            {pendingTasks.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span className="v2-muted" style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Loader2 size={12} /> {ui('进行中 / 待恢复任务（{count}）', { count: pendingTasks.length })}
+                </span>
+                {pendingTasks.map((t: Any) => (
+                  <div
+                    key={t.operationId}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      fontSize: 12,
+                      padding: '4px 8px',
+                      borderRadius: 8,
+                      background: 'var(--v2-surface-solid)'
+                    }}
+                  >
+                    <span>
+                      {t.snapshot?.modelName ?? t.snapshot?.protocol} · {t.status}
+                    </span>
+                    {t.status === 'DOWNLOAD_PENDING' && t.taskIdKind === 'LOCAL_RESULT_REFERENCE' ? (
+                      <button
+                        type="button"
+                        style={{ minHeight: 24, fontSize: 11.5 }}
+                        disabled={locked}
+                        onClick={() => void handleDismissSyncTask(t.operationId)}
+                      >
+                        {ui('放弃并解锁节点')}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        style={{ minHeight: 24, fontSize: 11.5 }}
+                        disabled={locked || pollingOpId === t.operationId}
+                        onClick={() => void handleRecoverTask(t.operationId)}
+                      >
+                        {pollingOpId === t.operationId ? ui('查询中…') : ui('查询进度 / 恢复结果')}
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
             {completedResults.length > 0 && (
@@ -1065,6 +1573,57 @@ export function LibTvDock({
           </div>
         )}
 
+        {taskFeedback && (
+          <div
+            role="alert"
+            style={{
+              fontSize: 12,
+              color: 'var(--v2-danger)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+              padding: '6px 10px',
+              borderRadius: 8,
+              background: 'color-mix(in srgb, var(--v2-danger) 10%, transparent)',
+              border: '1px solid color-mix(in srgb, var(--v2-danger) 30%, transparent)'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontWeight: 600 }}>
+                {taskFeedback.diagnostic ? ui(taskFeedback.diagnostic) : ui('生成任务未完成')}
+                {taskFeedback.httpStatus ? ` · HTTP ${taskFeedback.httpStatus}` : ''}
+                {taskFeedback.providerCode ? ` (${taskFeedback.providerCode})` : ''}
+              </span>
+              <button
+                type="button"
+                className="v2-ghost"
+                style={{ minHeight: 20, padding: '0 4px', color: 'inherit' }}
+                aria-label={ui('关闭错误提示')}
+                onClick={() => setTaskFeedback(null)}
+              >
+                <X size={12} />
+              </button>
+            </div>
+            {taskFeedback.providerMessage && (
+              <div
+                style={{
+                  fontFamily: 'var(--v2-mono, monospace)',
+                  fontSize: 11.5,
+                  wordBreak: 'break-word',
+                  opacity: 0.95
+                }}
+              >
+                {taskFeedback.providerMessage}
+              </div>
+            )}
+            {taskFeedback.requestId && (
+              <div className="v2-muted" style={{ fontSize: 11 }}>
+                {`Request ID: ${taskFeedback.requestId}`}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Row 2: Single Horizontal Pill Toolbar + Smooth Generate CTA */}
         <div className="v2-dock-bottom">
           <div className="v2-dock-controls">
@@ -1108,60 +1667,81 @@ export function LibTvDock({
                   ))}
                 </select>
 
-                {ratioKey && ratioRule?.enum && (
-                  <select
-                    aria-label={ui('画面比例')}
-                    value={String(parameters[ratioKey] ?? '')}
+                {dimMode === 'custom' ? (
+                  <button
+                    type="button"
+                    style={{ minHeight: 32, fontSize: 12, padding: '0 10px' }}
                     disabled={locked}
-                    onChange={e =>
-                      setParam(
-                        ratioKey,
-                        ratioRule.enum.find((x: any) => String(x) === e.target.value)
-                      )
-                    }
+                    onClick={() => setPopover('more')}
                   >
-                    {ratioRule.enum.map((v: any) => (
-                      <option key={String(v)} value={String(v)}>
-                        {formatRatioLabel(v)}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {ratioKey && !ratioRule?.enum && ratioRule?.type === 'string' && (() => {
-                  const cur = String(parameters[ratioKey] ?? '1:1');
-                  const isPreset = FREE_RATIO_PRESETS.includes(cur);
-                  return (
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    {hasMiniMaxDimModes ? (
+                      <>
+                        {ui('自定义尺寸')}: {String(parameters.size ?? '1024x1024')}
+                      </>
+                    ) : (
+                      <>
+                        {ui('自定义尺寸')}: {String(parameters.width ?? 1024)}×{String(parameters.height ?? 1024)}
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <>
+                    {ratioKey && ratioRule?.enum && (
                       <select
                         aria-label={ui('画面比例')}
-                        value={isPreset ? cur : '__CUSTOM__'}
+                        value={String(parameters[ratioKey] ?? '')}
                         disabled={locked}
-                        onChange={e => {
-                          if (e.target.value !== '__CUSTOM__') setParam(ratioKey, e.target.value);
-                          else if (isPreset) setParam(ratioKey, '5:4');
-                        }}
+                        onChange={e =>
+                          setParam(
+                            ratioKey,
+                            ratioRule.enum.find((x: any) => String(x) === e.target.value)
+                          )
+                        }
                       >
-                        {FREE_RATIO_PRESETS.map(r => (
-                          <option key={r} value={r}>
-                            {formatRatioLabel(r)}
+                        {ratioRule.enum.map((v: any) => (
+                          <option key={String(v)} value={String(v)}>
+                            {formatRatioLabel(v)}
                           </option>
                         ))}
-                        <option value="__CUSTOM__">{ui('自定义比例…')}</option>
                       </select>
-                      {!isPreset && (
-                        <input
-                          aria-label={ui('自定义比例')}
-                          style={{ width: 68, minHeight: 32, padding: '4px 7px', fontSize: 12, textAlign: 'center' }}
-                          disabled={locked}
-                          placeholder={ui('如 5:4')}
-                          value={cur}
-                          onChange={e => setParam(ratioKey, e.target.value.trim())}
-                        />
-                      )}
-                    </div>
-                  );
-                })()}
+                    )}
+
+                    {ratioKey && !ratioRule?.enum && ratioRule?.type === 'string' && (() => {
+                      const cur = String(parameters[ratioKey] ?? '1:1');
+                      const isPreset = FREE_RATIO_PRESETS.includes(cur);
+                      return (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <select
+                            aria-label={ui('画面比例')}
+                            value={isPreset ? cur : '__CUSTOM__'}
+                            disabled={locked}
+                            onChange={e => {
+                              if (e.target.value !== '__CUSTOM__') setParam(ratioKey, e.target.value);
+                              else if (isPreset) setParam(ratioKey, '5:4');
+                            }}
+                          >
+                            {FREE_RATIO_PRESETS.map(r => (
+                              <option key={r} value={r}>
+                                {formatRatioLabel(r)}
+                              </option>
+                            ))}
+                            <option value="__CUSTOM__">{ui('自定义比例…')}</option>
+                          </select>
+                          {!isPreset && (
+                            <input
+                              aria-label={ui('自定义比例')}
+                              style={{ width: 68, minHeight: 32, padding: '4px 7px', fontSize: 12, textAlign: 'center' }}
+                              disabled={locked}
+                              placeholder={ui('如 5:4')}
+                              value={cur}
+                              onChange={e => setParam(ratioKey, e.target.value.trim())}
+                            />
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </>
+                )}
 
                 {durRule && (
                   <div className="v2-dur-group" aria-label={ui('视频时长')}>
@@ -1172,7 +1752,8 @@ export function LibTvDock({
                         disabled={locked || (durMin !== undefined && Number(parameters.duration ?? durMin) <= durMin)}
                         onClick={() => {
                           const cur = Number(parameters.duration ?? durMin ?? 5);
-                          setParam('duration', Math.max(durMin ?? 1, cur - durStep));
+                          const next = hasAutoDuration && cur <= 2 ? -1 : Math.max(durMin ?? 1, cur - durStep);
+                          setParam('duration', next);
                         }}
                       >
                         −
@@ -1186,12 +1767,14 @@ export function LibTvDock({
                         disabled={locked}
                         onClick={() => setParam('duration', d)}
                       >
-                        {d}s
+                        {d === -1 ? ui('自动') : `${d}s`}
                       </button>
                     ))}
                     {!durPresets.includes(Number(parameters.duration)) &&
                       Number.isFinite(Number(parameters.duration)) && (
-                        <span className="v2-dur-btn is-active">{parameters.duration}s</span>
+                        <span className="v2-dur-btn is-active">
+                          {Number(parameters.duration) === -1 ? ui('自动') : `${parameters.duration}s`}
+                        </span>
                       )}
                     {!durRule.enum && (
                       <button
@@ -1200,7 +1783,8 @@ export function LibTvDock({
                         disabled={locked || (durMax !== undefined && Number(parameters.duration ?? durMin) >= durMax)}
                         onClick={() => {
                           const cur = Number(parameters.duration ?? durMin ?? 5);
-                          setParam('duration', Math.min(durMax ?? 60, cur + durStep));
+                          const next = hasAutoDuration && cur < 2 ? 2 : Math.min(durMax ?? 60, cur + durStep);
+                          setParam('duration', next);
                         }}
                       >
                         +
@@ -1209,7 +1793,7 @@ export function LibTvDock({
                   </div>
                 )}
 
-                {resKey && resRule?.enum && (
+                {dimMode !== 'custom' && resKey && resRule?.enum && (
                   <select
                     aria-label={ui('解析度')}
                     value={String(parameters[resKey] ?? '')}
@@ -1245,7 +1829,7 @@ export function LibTvDock({
                     </button>
                   ))}
 
-                {(extraParams.length > 0 || completedResults.length > 0) && (
+                {(hasDualDimensions || extraParams.length > 0 || completedResults.length > 0 || pendingTasks.length > 0) && (
                   <button
                     type="button"
                     style={{ minHeight: 32, fontSize: 12, padding: '0 10px' }}
@@ -1253,8 +1837,8 @@ export function LibTvDock({
                   >
                     <SlidersHorizontal size={13} />
                     <span>
-                      {completedResults.length
-                        ? ui('更多 ({count})', { count: completedResults.length })
+                      {completedResults.length + pendingTasks.length > 0
+                        ? ui('更多 ({count})', { count: completedResults.length + pendingTasks.length })
                         : ui('更多')}
                     </span>
                   </button>
@@ -1305,11 +1889,48 @@ export function LibTvDock({
               </>
             )}
 
+            {isBytePlusTyped && promptDirty && (
+              <>
+                <button
+                  type="button"
+                  className="v2-ghost"
+                  style={{ fontSize: 12 }}
+                  disabled={locked}
+                  onClick={() => {
+                    setPromptText(savedInlinePrompt);
+                    onDraft(nodeId, inputDirtyRef.current);
+                  }}
+                >
+                  {ui('重置')}
+                </button>
+                <button
+                  type="button"
+                  style={{ fontSize: 12 }}
+                  disabled={locked}
+                  onClick={() => void handleSavePromptOnly()}
+                >
+                  <Check size={13} />
+                  <span>{ui('保存提示词')}</span>
+                </button>
+              </>
+            )}
+
             {isBytePlusTyped ? (
               <button
                 type="button"
                 className="v2-primary"
-                onClick={() => setPopover(p => (p === 'byteplus' ? 'none' : 'byteplus'))}
+                disabled={locked}
+                onClick={async () => {
+                  if (popover === 'byteplus') {
+                    setPopover('none');
+                    return;
+                  }
+                  if (promptDirty) {
+                    const ok = await handleSavePromptOnly();
+                    if (!ok) return;
+                  }
+                  setPopover('byteplus');
+                }}
               >
                 <SlidersHorizontal size={14} />
                 <span>{popover === 'byteplus' ? ui('收起即梦面板') : ui('配置并生成')}</span>

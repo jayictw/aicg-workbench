@@ -13,7 +13,7 @@ export function validateC2(g){
  if(g.migrationVersion!==1||!Array.isArray(g.reviewHistory)||!Array.isArray(g.audit))fail('HISTORY_LIMIT','历史结构不符合 C2 合同');
  for(const [key,r] of Object.entries(g.runs)){
   id(key);exact(r,['id','projectId','graphId','nodeId','nodeContentRevision','startGraphRevision','mode','snapshot','snapshotHash','inputFingerprint','state','submissionId','commandId','events','resultIds','createdAt']);
-  if(r.id!==key||r.projectId!==g.projectId||r.graphId!==g.graphId||!['mock','adapter-offline','adapter-live','video-offline','video-live','byteplus-image','byteplus-video'].includes(r.mode)||!['running','succeeded','failed','cancelled','submissionUnknown'].includes(r.state)||!Array.isArray(r.events)||!Array.isArray(r.resultIds))fail('RUN_SCHEMA','运行身份或状态不符');
+  if(r.id!==key||r.projectId!==g.projectId||r.graphId!==g.graphId||!['mock','adapter-offline','adapter-live','video-offline','video-live','byteplus-image','byteplus-video','provider-image','provider-video'].includes(r.mode)||!['running','succeeded','failed','cancelled','submissionUnknown'].includes(r.state)||!Array.isArray(r.events)||!Array.isArray(r.resultIds))fail('RUN_SCHEMA','运行身份或状态不符');
   id(r.nodeId);id(r.submissionId);id(r.commandId);if(!/^[a-f0-9]{64}$/.test(r.inputFingerprint)||!/^[a-f0-9]{64}$/.test(r.snapshotHash))fail('SNAPSHOT_HASH','运行摘要无效');
   exact(r.snapshot,['node','projectId','graphId','startGraphRevision','effective','parameters','capability','scope','command']);
   if(r.snapshot.projectId!==g.projectId||r.snapshot.graphId!==g.graphId||r.snapshot.node.id!==r.nodeId||r.snapshot.command.commandId!==r.commandId)fail('SNAPSHOT_OWNER','快照归属不符');
@@ -25,7 +25,7 @@ export function validateC2(g){
  }
  for(const [key,r]of Object.entries(g.results)){
   exact(r,['id','runId','producerNodeId','mediaVersionId','mode','mediaStatus','viewedAt','acceptance','createdAt']);
-  if(r.id!==key||!['mock','adapter-offline','adapter-live','video-offline','video-live','byteplus-image','byteplus-video'].includes(r.mode)||!g.runs[r.runId]||g.runs[r.runId].nodeId!==r.producerNodeId||!g.runs[r.runId].resultIds.includes(key)||!['pending','ready','missing','corrupt'].includes(r.mediaStatus))fail('RESULT_OWNER','结果归属或媒体状态不符');
+  if(r.id!==key||!['mock','adapter-offline','adapter-live','video-offline','video-live','byteplus-image','byteplus-video','provider-image','provider-video'].includes(r.mode)||!g.runs[r.runId]||g.runs[r.runId].nodeId!==r.producerNodeId||!g.runs[r.runId].resultIds.includes(key)||!['pending','ready','missing','corrupt'].includes(r.mediaStatus))fail('RESULT_OWNER','结果归属或媒体状态不符');
   if(r.mediaVersionId){const m=mediaRecord(g,{kind:'result',resultId:r.id,mediaVersionId:r.mediaVersionId});if(m.type!==g.runs[r.runId].snapshot.node.kind.split('.')[1])fail('RESULT_TYPE_MISMATCH','结果媒体类型与生成框类型不符');}
   if(r.acceptance){exact(r.acceptance,['at','mediaVersionId','reviewContext','actor']);if(!r.viewedAt||r.mediaStatus!=='ready'||r.acceptance.mediaVersionId!==r.mediaVersionId)fail('RESULT_NOT_READY','不可接受未查看或不可打开的媒体');}
  }
@@ -59,15 +59,31 @@ function currentAssetEdge(g,e){
  if(!e||e.relation!=='input'||e.binding.mediaRef?.kind!=='asset'||!g.nodes.some(n=>n.id===e.source.nodeId&&n.kind.startsWith('asset.'))||!g.nodes.some(n=>n.id===e.target.nodeId&&n.kind.startsWith('generate.')))return e;
  const copy=structuredClone(e);copy.binding.mediaRef.mediaVersionId='current-asset-version';return copy;
 }
+function stripGenerateRuntimeFields(n){
+ if(!n||!n.kind?.startsWith('generate.'))return n;
+ const copy=structuredClone(n);
+ delete copy.payload.latestRunId;
+ delete copy.payload.previewResultId;
+ delete copy.payload.selectedResultId;
+ return copy;
+}
+function comparableEdgeForUndo(g,p,v){
+ if(!v)return v;
+ if(!p.before&&p.after?.resolution==='unresolved'&&v.resolution==='resolved'&&v.binding?.mediaRef?.kind==='result'){
+  const copy=structuredClone(v);copy.resolution='unresolved';copy.binding=structuredClone(p.after.binding);return copy;
+ }
+ return currentAssetEdge(g,v);
+}
 export function applyUndo(g,record){
- if(!record?.patch?.length||['run.start','byteplus.run','run.cancel','result.view','result.accept','result.select'].includes(record.type))fail('UNDO_UNSUPPORTED','此操作保留为运行事实，不能撤回；请选择图编辑命令');
+ if(!record?.patch?.length||['run.start','byteplus.run','run.cancel','result.view','result.accept','result.select','result.provider.publish'].includes(record.type))fail('UNDO_UNSUPPORTED','此操作保留为运行事实，不能撤回；请选择图编辑命令');
  const materialIds=new Set(record.patch.filter(p=>p.key==='nodes'&&p.before?.kind.startsWith('asset.')&&p.after?.kind===p.before.kind&&p.after.payload.mediaVersionId!==p.before.payload.mediaVersionId).map(p=>p.id));
  // These edge changes were derived from the asset change, not independent user
  // edits. Recompute them for the consumers that still reference the asset now.
  const patches=record.patch.filter(p=>!(p.key==='edges'&&p.before&&p.after&&materialIds.has(p.before.source.nodeId)&&canonical(currentAssetEdge(g,p.before))===canonical(currentAssetEdge(g,p.after))));
- for(const p of patches){const current=p.key==='sequence'?g.sequence:g[p.key].find(x=>x.id===p.id)??null,comparable=v=>p.key==='sequence'?{...v,revision:0}:p.key==='edges'?currentAssetEdge(g,v):v;if(canonical(comparable(current))!==canonical(comparable(p.after)))fail('UNDO_CONFLICT','目标字段后来已修改；撤销被整笔拒绝，后来的内容保留');}
+ const isGenerateNodeEdit=p=>p.key==='nodes'&&p.before&&p.after&&p.before.kind?.startsWith('generate.')&&p.after.kind===p.before.kind;
+ for(const p of patches){const current=p.key==='sequence'?g.sequence:g[p.key].find(x=>x.id===p.id)??null,comparable=v=>p.key==='sequence'?{...v,revision:0}:p.key==='edges'?comparableEdgeForUndo(g,p,v):isGenerateNodeEdit(p)?stripGenerateRuntimeFields(v):v;if(canonical(comparable(current))!==canonical(comparable(p.after)))fail('UNDO_CONFLICT','目标字段后来已修改；撤销被整笔拒绝，后来的内容保留');}
  const affected=new Set(record.patch.filter(p=>p.key==='nodes').map(p=>p.id)),remaining=g.nodes.filter(n=>!affected.has(n.id));for(const p of record.patch){if(p.key!=='nodes'||!p.before)continue;if(p.after&&p.before.label===p.after.label&&p.before.humanCode===p.after.humanCode)continue;const wanted=[p.before.label,p.before.humanCode].filter(Boolean).map(nameKey);if(remaining.some(n=>[n.label,n.humanCode].filter(Boolean).some(v=>wanted.includes(nameKey(v)))))fail('UNDO_CONFLICT','要恢復的節點名稱或編號已被其他框使用；整筆撤銷／重做被拒絕，現有內容保留');}
- for(const p of patches){if(p.key==='sequence')g.sequence={...structuredClone(p.before),revision:g.sequence.revision+1};else {g[p.key]=g[p.key].filter(x=>x.id!==p.id);if(p.before)g[p.key].push(structuredClone(p.before));}}
+ for(const p of patches){if(p.key==='sequence')g.sequence={...structuredClone(p.before),revision:g.sequence.revision+1};else {const live=isGenerateNodeEdit(p)?g.nodes.find(x=>x.id===p.id):null;g[p.key]=g[p.key].filter(x=>x.id!==p.id);if(p.before){const restored=structuredClone(p.before);if(live?.payload){for(const rk of ['latestRunId','previewResultId','selectedResultId']){if(live.payload[rk]!==undefined)restored.payload[rk]=live.payload[rk];else delete restored.payload[rk];}}g[p.key].push(restored);}}}
  // Undoing a task rebind restores its source identity and that source's current
  // input version, while retaining immutable versions in old execution records.
  for(const p of patches.filter(p=>p.key==='edges'&&p.before)){const edge=g.edges.find(e=>e.id===p.id),source=edge&&g.nodes.find(n=>n.id===edge.source.nodeId);if(edge&&currentAssetEdge(g,edge)!==edge)edge.binding.mediaRef={kind:'asset',assetId:source.payload.assetId,mediaVersionId:source.payload.mediaVersionId};}
@@ -92,7 +108,7 @@ export function c2Mutation(input,o,{uid,hash}){
  case 'run.cancel':{exact(o,['type','runId']);const r=g.runs[o.runId];if(!r)fail('RUN_MISSING','运行不存在');if(r.state==='running'||r.state==='submissionUnknown'){r.state='cancelled';r.events.push({eventId:uid('event'),state:'cancelled',at:new Date().toISOString(),ignored:false,reason:'停止本地等待；不保證供應商取消或退款'});}break;}
  case 'result.view':case 'result.accept':case 'result.select':{
   exact(o,['type','nodeId','resultId']);const n=node(o.nodeId),r=g.results[o.resultId];if(!r||r.producerNodeId!==n.id)fail('RESULT_OWNER','结果不属于此节点');if(r.mediaStatus!=='ready'||!r.mediaVersionId)fail('RESULT_NOT_READY','媒体尚未就绪或缺失，不能查看／接受');
-  if(o.type==='result.view'){r.viewedAt=new Date().toISOString();n.payload.previewResultId=r.id;}
+  if(o.type==='result.view'){if(r.viewedAt&&n.payload.previewResultId===r.id)return {graph:input,created:[],unchanged:true};r.viewedAt=new Date().toISOString();n.payload.previewResultId=r.id;}
   else {if(o.type==='result.accept'){if(!r.viewedAt)fail('RESULT_NOT_VIEWED','请先查看这个明确版本');r.acceptance??={at:new Date().toISOString(),mediaVersionId:r.mediaVersionId,reviewContext:structuredClone(g.reviews[n.id]??[]),actor:'local-session-unverified'};}if(!r.acceptance)fail('RESULT_NOT_ACCEPTED','请先接受这个版本');n.payload.selectedResultId=r.id;n.payload.previewResultId=r.id;for(const e of g.edges.filter(e=>e.source.nodeId===n.id&&e.resolution==='unresolved'&&e.binding.portType===n.kind.split('.')[1])){e.resolution='resolved';e.binding={mode:'pinned',portType:n.kind.split('.')[1],mediaRef:{kind:'result',resultId:r.id,mediaVersionId:r.mediaVersionId}};const target=g.nodes.find(x=>x.id===e.target.nodeId);if(target)target.contentRevision++;}}
   break;
  }

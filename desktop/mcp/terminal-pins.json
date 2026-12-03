@@ -4,7 +4,7 @@
   "bridge": "tools/connect-codex.cjs",
   "bridgeSha256": "c65a725a6a634dcae37758188871e6176a7140e06a4b47aed88b0caa81ac28f6",
   "nativeScript": "tools/connect-native-codex.cjs",
-  "nativeScriptSha256": "3a0227588deda81e76eba556c7c8ebd79891a52c2d6de89e235c858694532e1b",
+  "nativeScriptSha256": "b0b77a05d644b30ad6256b5fb96f625c57757ed6b2a0d2ec3ccd7b739dfe3e73",
   "neutralScript": "tools/connect-mcp.cjs",
   "neutralScriptSha256": "a94dec5ad9cbc5660d0cb6e1afd63f87e5f6081ebe965b82659275d1bb503861",
   "clientIdentitySha256": "8748e86274dbde9735df41d8e186c3ca4cbbfcc3b29d549aaf5fe2de7bba1147",

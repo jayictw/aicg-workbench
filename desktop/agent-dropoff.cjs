@@ -128,7 +128,7 @@ class AgentDropoff {
       if (old.digest !== digest) throw error('MCP_IDEMPOTENCY_CONFLICT', '同一 requestId 已綁定其他交接檔');
       if (old.stageWork) await old.stageWork;
       this.b.uploadCheck(context, old);
-      return old.dropoffView;
+      return old.dropoffView ? { ...old.dropoffView, status: old.status } : old.dropoffView;
     }
 
     const liveUploads = [...this.b.uploads.values()].filter(

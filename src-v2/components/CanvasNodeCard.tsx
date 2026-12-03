@@ -137,7 +137,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
     sel?.mode ? modeLabel(sel.mode) : null,
     params.aspect_ratio ?? params.ratio,
     params.duration ? `${params.duration}s` : null,
-    params.resolution
+    params.resolution ?? params.image_size
   ].filter(Boolean);
 
   const v2v = !isGen && m?.type === 'video' ? evaluateV2VCompatibility(m).byteplusSeedance25 : null;

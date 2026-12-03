@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{ExitController}=require('./exit-controller.cjs');
-function install({app,win,ipcMain,trusted,host,getHost=()=>host,getAgent,getAppControl=()=>null,nativeWindows,memory,busy,hasDraft,qa,qaRoot,trace=()=>{},showMessageBox,uiText=s=>s}){
+function install({app,win,ipcMain,trusted,host,getHost=()=>host,getAgent,getAppControl=()=>null,nativeWindows,memory,onDispose=()=>{},busy,hasDraft,qa,qaRoot,trace=()=>{},showMessageBox,uiText=s=>s}){
  let stopped=false;
  const message=async options=>{if(showMessageBox)return showMessageBox(options);if(qa&&qa!=='p8v5-studio'){let response=options.cancelId??0;try{const v=JSON.parse(fs.readFileSync(path.join(qaRoot,'qa-exit-choice.json'),'utf8'));if(Number.isInteger(v.response)&&v.response>=0&&v.response<options.buttons.length)response=v.response;}catch{}trace('exit-dialog-fixture',{kind:options.type??'info',response,nativeAppearanceVerified:false});return {response};}return require('electron').dialog.showMessageBox(win,options);};
  const activeWork=()=>getAppControl()?.active()||busy()||getAgent()?.host?.inFlight||[...getHost().services.values()].some(s=>s.importing||s.renderer?.active);
@@ -30,7 +30,7 @@ function install({app,win,ipcMain,trusted,host,getHost=()=>host,getAgent,getAppC
   }
   if(getHost()!==targetHost||activeWork()||closeBasis()!==basis){trace('exit-cancelled-basis-changed');await message({message:uiText('關閉確認期間工程或工作已變更，本次退出已取消'),detail:uiText('新修改與在途操作保留。請處理完成後再決定退出。'),buttons:[uiText('繼續編輯')]});return false;}
   return true;
- },dispose:async()=>{stopped=true;trace('shutdown-begin');getAppControl()?.close();getAgent()?.close();trace('scope-revoked');memory.clear();nativeWindows.close();trace('host-close-start');await getHost().close();trace('host-close-end');},approve:()=>{trace('close-approved');win.close();},onError:error=>{trace('shutdown-error',{code:error.code});if(!win.isDestroyed()){win.webContents.send('c3:changed');void message({type:'error',message:uiText('退出清理尚未完成'),detail:error.code+uiText(' · 未強行關閉視窗，請保留現場供檢查。'),buttons:[uiText('保留視窗')],defaultId:0,cancelId:0}).catch(()=>{});}}});
+ },dispose:async()=>{stopped=true;trace('shutdown-begin');getAppControl()?.close();getAgent()?.close();trace('scope-revoked');memory.clear();nativeWindows.close();try{onDispose?.();}catch{}trace('host-close-start');await getHost().close();trace('host-close-end');},approve:()=>{trace('close-approved');win.close();},onError:error=>{trace('shutdown-error',{code:error.code});if(!win.isDestroyed()){win.webContents.send('c3:changed');void message({type:'error',message:uiText('退出清理尚未完成'),detail:error.code+uiText(' · 未強行關閉視窗，請保留現場供檢查。'),buttons:[uiText('保留視窗')],defaultId:0,cancelId:0}).catch(()=>{});}}});
  ipcMain.on('canvas:can-unload',event=>{let allowed=false;try{trusted(event);allowed=controller.approved===true;}catch{}event.returnValue=allowed;trace('renderer-unload-check',{allowed});});
  win.on('close',event=>{trace('close-guard-enter',{...controller.status(),busy:busy(),viewDraft:hasDraft()});if(controller.approved)return;event.preventDefault();void controller.request();});
  app.on('before-quit',event=>{if(!controller.approved&&!win.isDestroyed()){event.preventDefault();win.close();}});

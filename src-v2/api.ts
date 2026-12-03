@@ -24,6 +24,40 @@ export async function unwrap<T = any>(promise: Promise<any>): Promise<T> {
 
 export const uid = (prefix: string) => `${prefix}-${crypto.randomUUID()}`;
 
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (api?.uiClipboardWrite) {
+      await unwrap(api.uiClipboardWrite({ text }));
+      return true;
+    }
+  } catch {}
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  try {
+    if (typeof document === 'undefined') return false;
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return !!ok;
+  } catch {
+    return false;
+  }
+}
+
 export const MODE_LABELS: Record<string, string> = {
   TEXT_TO_IMAGE: '文字生图',
   IMAGE_REFERENCE: '参考图生图',

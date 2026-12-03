@@ -46,11 +46,11 @@ class GeminiAttempt{
    await this.acceptResult(operationId,r);return this.view(this.journal.query(operationId));
   }finally{this.activeTasks.delete(key);}
  }
- error(e){return {code:/^GEMINI_[A-Z_]+$/.test(e?.code??'')?e.code:'GEMINI_FAILED',httpStatus:Number.isInteger(e?.httpStatus)?e.httpStatus:null,providerCode:e?.providerCode??null,requestId:e?.requestId??null};}
+ error(e){return {code:/^GEMINI_[A-Z_]+$/.test(e?.code??'')?e.code:'GEMINI_FAILED',httpStatus:Number.isInteger(e?.httpStatus)?e.httpStatus:null,providerCode:e?.providerCode??null,providerMessage:typeof e?.providerMessage==='string'&&e.providerMessage.trim()?e.providerMessage.trim().slice(0,300):null,requestId:e?.requestId??null};}
  async acceptResult(operationId,r){
   const a=this.withJournal(()=>this.journal.query(operationId));if(a.result)return;if(['failed','cancelled','incomplete','requires_action','requires_continuation'].includes(r.remoteStatus)){this.change(operationId,{state:'failed'});return;}
   if(r.hasOutput){try{const result=await this.provider.download(a.taskId,path.join(this.root,'results'),a.plan.mediaKind,a.plan.summary.parameters);this.change(operationId,{state:'succeeded',result,downloadPending:false});}
-   catch(e){if(this.journal.failed)throw e;this.change(operationId,{downloadPending:true,diagnostics:{...a.diagnostics,...this.error(e),httpStatus:a.diagnostics?.httpStatus??null,requestId:a.diagnostics?.requestId??null}});}}
+   catch(e){if(this.journal.failed)throw e;const err=this.error(e);this.change(operationId,{downloadPending:true,diagnostics:{...a.diagnostics,...err,httpStatus:err.httpStatus??a.diagnostics?.httpStatus??null,requestId:err.requestId??a.diagnostics?.requestId??null}});}}
  }
  view(a){
   const status=a.result?'COMPLETED':a.downloadPending?'DOWNLOAD_PENDING':a.state==='queued'?'ACCEPTED':a.state==='failed'?'FAILED':a.state==='succeeded'?'COMPLETED':'SUBMISSION_UNKNOWN';

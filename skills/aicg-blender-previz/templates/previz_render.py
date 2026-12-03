@@ -76,8 +76,8 @@ def resolve_resolution(spec):
     # Round up to even integers for H.264 yuv420p
     w = w + (w % 2)
     h = h + (h % 2)
-    if w < 300 or h < 300 or w > 6000 or h > 6000:
-        raise ValueError(f"Dimensions {w}x{h} outside Seedance 2.5 range [300, 6000]")
+    if w < 300 or h < 300 or max(w, h) > 3840 or min(w, h) > 2160:
+        raise ValueError(f"Dimensions {w}x{h} outside local MP4 import / Seedance 2.5 range (min 300, max 3840x2160)")
     ratio = w / h
     if ratio < 0.4 or ratio > 2.5:
         raise ValueError(f"Aspect ratio {ratio:.2f} outside Seedance 2.5 range [0.4, 2.5]")
