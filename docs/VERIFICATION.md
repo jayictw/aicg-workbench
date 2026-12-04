@@ -1,7 +1,41 @@
-# Windows V1.2.0 开源预发布验证说明
+# Verification
 
-- **版本能力**：V1.2.0 新增 C7 18 张规范化分表 SQLite 存储引擎（Dirty-Row 增量落盘、流式摘要、512 MiB 单画布与 `complete.jsonl` v2 全库恢复、C6 自动备份无损迁移与 3D 摄影棚 50 步滚动压缩）、512 MiB 本地 MP4 入库、`canvas_dropoff_info` / `canvas_dropoff_stage` 会话级受控交接盒（含 128 KiB 分块与 Seedance 2.5 视频参考离线合规预检）、视频节点一键「提取首帧」PNG、官方 `skills/aicg-blender-previz` 与选配只读 Blender 检测，以及首页 `+ 新建项目` 交互优化。
-- **前端与双语检查**：UI v2（方案 A LibTV 暗色磨砂 + 方案 B Lovart 浅色画室、单行一体化顶栏、底部悬浮创作栏、3D 摄影棚 v2）与 V1.2.0 新增文案完成全量简体中文 / English 双语适配，通过 TypeScript `tsc --noEmit`（0 错误）、Vite 7 生产构建与零中文残留渲染回归（`ui-v2-contracts`）。
-- **自动化回归**：脱敏公开库通过 `c7-repository-migration`、`c7-large-canvas-budget`、`v12-dropoff-video-mcp`、`v12-extract-first-frame`、`v12-blender-detect`、`ui-v2-contracts`、`audit-fixes-20261129`、`bugfix-regression-20261128`、`legacy-consent-redaction`、`task-settings`、`connection-drafts`、`sd-webui-local`、`task-draft-store`、`p3-09-locale`、`p3-09-ui`、`darwin-platform`、`darwin-first-run`、`ollama-image-contract` 全量测试，以及打包契约单测 `test-portable-package.py`。
-- **安全与安装包校验**：已完成全量公开库与打包载荷零敏感信息泄漏扫描（无私有 Endpoint ID、本机用户路径或密钥），并在独立新目录完成 `INSTALL.ps1 -Action Install` 与 `INSTALL.ps1 -Action Verify` 全文件 SHA-256 校验。
-- **未覆盖范围**：真实付费供应商端到端压测、真实本地 Stable Diffusion / Ollama 生图、代码签名、多品牌 MCP 客户端全矩阵及干净多机 Windows 10/11 矩阵仍待独立实测。
+What has been tested for **v1.2.1** (2026-12-04), and what has not. "Implemented" and "verified end-to-end with a real paid provider" are different things; results below apply only to the stated builds and environments.
+
+## Build and static checks
+
+- TypeScript `tsc --noEmit`: 0 errors.
+- Vite 7 production build: passes (`npm run build`, which also compiles `studio-domain` and `workbench-domain`).
+- Sanitized public source: zero-leak scan of 962 files (no private endpoint IDs, local user paths or keys).
+
+## Automated regression
+
+- **Public repository:** `npm test` — 137 passed, 1 optional local-decode test skipped; packaging contract tests `test-portable-package.py` 8/8.
+- **macOS CI** (GitHub Actions, `macos-15` arm64 and `macos-15-intel` x64): 146 tests (143 passed, 3 skipped, 0 failed) plus 10/10 native / packaging / first-run tests on both architectures.
+- `npm test` in the public repository runs: `connection-drafts`, `p3-09-locale`, `p3-09-ui`, `sd-webui-local`, `task-draft-store`, `task-settings`, `audit-fixes-20261129`, `ui-v2-contracts`, `legacy-consent-redaction`, `darwin-platform`, `darwin-first-run`, `ollama-image-contract`, `bugfix-regression-20261128`, `c7-repository-migration`, `c7-large-canvas-budget`, `v12-dropoff-video-mcp`, `v12-extract-first-frame`, `v12-blender-detect`, `setup-center-v2` and `bugfix-wave1a/1b/2/3-20261203`. macOS native tests additionally include `darwin-native-bootstrap` and `darwin-runtime-contract`.
+
+## Packages
+
+- **Windows x64:** fresh-folder `INSTALL.ps1 -Action Install` followed by `UNINSTALL.ps1 -Action Verify` — all 6,459 installed files hash-verified; 4,304 text files leak-scanned with 0 hits.
+- **macOS arm64 + x64:** real Electron UI v2 smoke (dual theme, bottom dock, Settings Center `zh-CN → en` with zero-CJK chrome assertions, `Cmd+Z` / `Cmd+Shift+Z`), Keychain credential save/reopen rotation, local stdio MCP discovery / edit / undo / reconnect / wrong-project and revoked-connection rejection, packaged first launch / AppKit quit / reopen. All with 0 paid provider calls.
+
+## MCP clients
+
+- v1.0: Windows native stdio harness (protocol `2025-06-18`) and real Codex CLI synthetic edit / read-back / undo.
+- v1.1–v1.2.1: automated stdio MCP harness on macOS CI (see Packages); Windows native MCP bridge hash pins verified in the installer. Branded clients were not re-run for every release.
+
+## Not yet verified
+
+- Full matrix of branded MCP clients (including Claude Code).
+- Live paid-provider end-to-end and stress tests; real local Stable Diffusion / Ollama generation.
+- Code signing and notarization — Windows and macOS packages are unsigned.
+- Clean multi-machine Windows 10/11 matrix; physical Mac Finder / Gatekeeper acceptance.
+- Remote HTTPS MCP is out of scope: this release supports same-machine stdio only.
+
+---
+
+## 中文摘要
+
+v1.2.1 已通过：TypeScript 类型检查与 Vite 生产构建；脱敏公开库 `npm test` 137 项通过（1 项可选本地解码跳过）与打包契约 8/8；macOS 双架构 CI 146 项（143 通过 / 3 跳过 / 0 失败）及 10/10 原生、打包与首启测试；Windows 全新目录安装后 6,459 个文件哈希校验，以及公开源码与安装包零敏感信息泄漏扫描。
+
+尚未验证：各品牌 MCP 客户端全矩阵（含 Claude Code）、真实付费服务商端到端与压测、真实本机 SD / Ollama 生图、代码签名与公证、干净多机 Windows 10/11 矩阵及实体 Mac Gatekeeper 交互。本版只支持同机 stdio MCP，不提供远程 HTTPS MCP。

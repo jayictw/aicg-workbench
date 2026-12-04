@@ -16,6 +16,12 @@
 - Claude Code：本地 stdio 可用 `claude mcp add --transport stdio aicg -- "INSTALL/tools/AICG-MCP.exe" --stdio --connection CONNECTION-ID`；用户本人选择配置范围。本次 Claude Code 的会话尝试未成功进入 MCP 工具调用，具体原因尚未确认。
 - 其他支持本地标准 stdio 的 Agent：导入同一 command/args/cwd。平台声称支持 MCP 不代表其每种传输和工具授权方式都兼容。
 
+## 工具数量（v1.2.1）
+
+- 本机 stdio `tools/list` 实际开放 **48 项**：画布工具 43 项（`desktop/r3-broker.cjs` 的 `R3_TOOLS`）＋ 工作台／项目工具 5 项（`aicg_workbench_status/open`、`aicg_project_list/create/open`）。
+- `desktop/mcp/contracts.cjs` 共声明 57 项画布合同，其中 14 项保留未开放，调用会返回 `MCP_TOOL_NOT_AVAILABLE`：`sequence_read`、`composition_read`、`video_batch_preview/execute/status`、`image_batch_preview/execute/status`、`attachment_read`、`graph_read`、`node_resolve`、`node_get`、`changes_read`、`proposal_create`。
+- 以客户端实际 `tools/list` 与 `canvas_workbench_catalog` 回传为准，不要按合同文件猜测可用工具。
+
 ## 工具使用路线
 
 1. `aicg_workbench_status` / `aicg_workbench_open` 发现或按授权打开应用；`aicg_project_list/create/open` 管理项目。读回实际 projectId/graphId/appContextId，不猜 ID。
