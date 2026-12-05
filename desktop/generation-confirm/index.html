@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'none'; connect-src 'none'" />
+  <title>AICG Workbench</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="gc-shell">
+    <header class="gc-head">
+      <div class="gc-head-left">
+        <span class="gc-mark" aria-hidden="true">A</span>
+        <span id="gc-title" class="gc-title"></span>
+      </div>
+      <div class="gc-badges">
+        <span id="gc-origin" class="gc-badge"></span>
+        <span id="gc-cost" class="gc-badge"></span>
+      </div>
+    </header>
+
+    <main class="gc-body">
+      <h1 id="gc-message" class="gc-message"></h1>
+
+      <section class="gc-card" aria-label="Request summary">
+        <dl class="gc-grid">
+          <div>
+            <dt id="lbl-model"></dt>
+            <dd id="val-model"></dd>
+          </div>
+          <div>
+            <dt id="lbl-conn"></dt>
+            <dd id="val-conn"></dd>
+          </div>
+          <div>
+            <dt id="lbl-mode"></dt>
+            <dd id="val-mode"></dd>
+          </div>
+          <div>
+            <dt id="lbl-io"></dt>
+            <dd id="val-io"></dd>
+          </div>
+        </dl>
+        <div id="gc-chips" class="gc-chips" hidden></div>
+      </section>
+
+      <div id="gc-agent-note" class="gc-agent-note" hidden></div>
+      <p id="gc-warning" class="gc-warning"></p>
+
+      <details id="gc-details-wrap" class="gc-details">
+        <summary id="lbl-details"></summary>
+        <pre id="gc-detail-text"></pre>
+      </details>
+
+      <p id="gc-error" class="gc-error" role="alert" hidden></p>
+    </main>
+
+    <footer class="gc-foot">
+      <button type="button" id="btn-cancel" class="gc-btn" data-confirm-cancel="true"></button>
+      <button type="button" id="btn-approve" class="gc-btn gc-btn-primary" data-confirm-approve="true" disabled></button>
+    </footer>
+  </div>
+  <script src="./app.js"></script>
+</body>
+</html>

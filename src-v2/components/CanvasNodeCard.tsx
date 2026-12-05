@@ -11,7 +11,8 @@ import {
   MoreHorizontal,
   Camera,
   Check,
-  X
+  X,
+  Loader2
 } from 'lucide-react';
 import { ui, useUiLocale } from '../../shared/ui-locale.mjs';
 import { isCanvasDragTarget } from '../../shared/canvas-drag.mjs';
@@ -22,6 +23,21 @@ import { CardVideo } from '../../src/CardVideo';
 import { CompositionNode } from '../../src/CompositionNode';
 import { VideoProgress } from '../../src/VideoProgress';
 import { modeLabel, roleLabel, type Any } from '../api';
+import {
+  resolveActiveGeneration,
+  formatElapsed,
+  generationPhaseToken
+} from '../generation-progress';
+
+function ElapsedTimer({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [startedAt]);
+  return <>{formatElapsed(startedAt, now)}</>;
+}
 
 const kindIcon = (kind: string, size = 14) =>
   kind.includes('video') ? (
@@ -69,6 +85,7 @@ export function V2Media({
         className="nodrag nowheel"
         src={url}
         controls
+        controlsList="nodownload"
         preload="metadata"
         aria-label={name}
         onError={() => setFailed(true)}
@@ -142,12 +159,25 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
 
   const v2v = !isGen && m?.type === 'video' ? evaluateV2VCompatibility(m).byteplusSeedance25 : null;
   const canExtractFirstFrame = m?.type === 'video' && !d.issue && typeof d.extractFirstFrame === 'function';
+  const activeGen = isGen ? resolveActiveGeneration(run, d.pendingGeneration) : null;
+  const phaseToken = activeGen ? generationPhaseToken(activeGen.phase, Boolean(m)) : null;
+  const phaseLabel =
+    phaseToken === 'downloading'
+      ? ui('下载结果中')
+      : phaseToken === 'polling'
+        ? ui('云端渲染中')
+        : phaseToken === 'regenerating'
+          ? ui('生成新版本中')
+          : phaseToken === 'generating'
+            ? ui('生成中')
+            : '';
 
   return (
     <article
       className={
         'v2-node ' +
         (selected ? 'is-selected ' : '') +
+        (activeGen ? 'is-generating ' : '') +
         (isGen ? 'task-node' : 'source-node')
       }
       data-canvas-node-id={n.id}
@@ -225,7 +255,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
         </div>
       ) : m ? (
         <div
-          className="v2-node-media"
+          className={'v2-node-media' + (activeGen ? ' has-gen-overlay' : '')}
           data-canvas-drag-surface={m.type === 'image' ? true : undefined}
           onPointerDownCapture={e => {
             if (
@@ -252,6 +282,34 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
               name={`${n.humanCode} ${n.label}`}
             />
           )}
+          {activeGen && (
+            <div className="v2-node-gen-overlay" role="status" aria-live="polite">
+              <span className="v2-node-gen-pill">
+                <Loader2 size={12} className="v2-spin" />
+                <span>{phaseLabel}</span>
+                <span aria-hidden="true">·</span>
+                <span className="v2-node-gen-time">
+                  <ElapsedTimer startedAt={activeGen.startedAt} />
+                </span>
+              </span>
+            </div>
+          )}
+        </div>
+      ) : activeGen ? (
+        <div className="v2-node-media is-skeleton" data-canvas-drag-surface>
+          <div className="v2-node-skeleton" role="status" aria-live="polite">
+            <span className="v2-node-skeleton-icon" aria-hidden="true">
+              <Loader2 size={20} className="v2-spin" />
+            </span>
+            <strong className="v2-node-skeleton-title">
+              {phaseLabel} · <ElapsedTimer startedAt={activeGen.startedAt} />
+            </strong>
+            <small className="v2-node-skeleton-sub">
+              {activeGen.origin === 'agent'
+                ? ui('AI 助手发起 · 等待结果返回')
+                : activeGen.modelName || ui('等待模型返回结果…')}
+            </small>
+          </div>
         </div>
       ) : (
         <div className="v2-node-media" data-canvas-drag-surface>
@@ -272,10 +330,14 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
       {/* Card Footer */}
       <footer className="v2-node-foot" data-canvas-drag-surface>
         <strong title={n.label}>{n.label}</strong>
-        <span>
+        <span className={activeGen ? 'v2-foot-generating' : undefined}>
           {isGen
-            ? run?.state === 'running'
-              ? ui('生成中…')
+            ? activeGen
+              ? (
+                <>
+                  {phaseLabel} · <ElapsedTimer startedAt={activeGen.startedAt} />
+                </>
+              )
               : r
                 ? `v${versions.findIndex((x: any) => x.id === r.id) + 1}`
                 : ui('待生成')

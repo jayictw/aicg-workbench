@@ -105,10 +105,13 @@ import { CanvasNodeCard, V2Media } from './components/CanvasNodeCard';
 import { LibTvDock } from './components/LibTvDock';
 import { AgentHubModal } from './components/AgentHubModal';
 import { SetupCenterModal } from './components/SetupCenterModal';
+import { PillEdge } from './components/PillEdge';
+import { planEntrance, createEnterRegistry, registerEntrance, enterStep, enterClass } from './canvas-enter';
 
 const labels = KIND_LABELS as Record<string, string>;
 const roles = ROLE_LABELS as Record<string, string>;
 const nodeTypes = { canvas: CanvasNodeCard };
+const edgeTypes = { v2pill: PillEdge };
 
 const studioAdapter: StudioAdapter = {
   poseReceipt: q => unwrap(api.studioPoseReceipt(q)),
@@ -213,6 +216,7 @@ export function App() {
 
   // Refs & safety guards
   const current = useRef<Any | null>(null);
+  const enterRef = useRef(createEnterRegistry());
   const lock = useRef(false);
   const draft = useRef(false);
   const apiSettingsDraft = useRef(false);
@@ -437,6 +441,7 @@ export function App() {
         return;
       }
       const activeDrag = canvasDrag.current;
+      const previousGraph = current.current?.graph ?? null;
       const preview = projectCanvasDrag(activeDrag, s);
       if (activeDrag && !preview) {
         canvasDrag.current = null;
@@ -468,6 +473,12 @@ export function App() {
       current.current = s;
       setState(s);
       if (s.graph) {
+        const enterNow = Date.now();
+        registerEntrance(
+          enterRef.current,
+          s.contextChanged ? planEntrance(null, null) : planEntrance(previousGraph, s.graph),
+          enterNow
+        );
         const activeSelection = s.contextChanged ? [] : selectionRef.current;
         setNodes(prev => {
           const prevById = new Map(prev.map(x => [x.id, x]));
@@ -476,6 +487,7 @@ export function App() {
             return {
               id: n.id,
               type: 'canvas',
+              className: enterClass(enterStep(enterRef.current.nodes, n.id, enterNow)),
               position: preview?.[n.id] ?? n.position,
               ...(old?.measured ? { measured: old.measured } : {}),
               dragging: Boolean(preview?.[n.id] && activeDrag?.phase === 'dragging'),
@@ -509,6 +521,7 @@ export function App() {
                   setSideDrawer(true);
                 },
                 videoProgress: s.videoExecution?.progress?.[n.payload.latestRunId],
+                pendingGeneration: s.pendingGenerations?.[n.id] ?? null,
                 inline: handlers.current.inline?.nodeId === n.id ? handlers.current.inline : null,
                 hasDraft: handlers.current.hasDraft,
                 busy: handlers.current.busy,
@@ -844,6 +857,69 @@ export function App() {
     state?.c5?.active,
     state?.strictMerge?.locked
   ]);
+
+  // Background polling for async provider tasks whose Prompt Dock was closed or deselected (V1.2.2 2.3)
+  const pendingAsyncKey = (Object.entries(state?.pendingGenerations ?? {}) as [string, Any][])
+    .filter(([, p]) => p?.operationId && (p.phase === 'polling' || p.phase === 'downloading'))
+    .map(([id, p]) => `${id}:${p.operationId}:${p.provider ?? ''}`)
+    .sort()
+    .join('|');
+  useEffect(() => {
+    if (!pendingAsyncKey || !api.apiUiRecover) return;
+    let disposed = false;
+    let inFlight = false;
+    const pollOne = async () => {
+      if (disposed || inFlight) return;
+      const cur = current.current;
+      const g = cur?.graph;
+      if (
+        !g ||
+        cur.readOnly ||
+        studioDraft.current ||
+        c5Draft.current ||
+        draft.current ||
+        cardDrafts.current.size > 0
+      ) {
+        return;
+      }
+      const activeDockNode = selectionRef.current.length === 1 && dockHiddenFor !== selectionRef.current[0] ? selectionRef.current[0] : null;
+      const targets = (Object.entries(cur.pendingGenerations ?? {}) as [string, Any][]).filter(
+        ([nodeId, p]) =>
+          nodeId !== activeDockNode &&
+          p?.operationId &&
+          (p.phase === 'polling' || p.phase === 'downloading')
+      );
+      if (!targets.length) return;
+      inFlight = true;
+      try {
+        for (const [nodeId, p] of targets as [string, Any][]) {
+          if (disposed) break;
+          const latest = current.current?.graph;
+          if (!latest || latest.projectId !== g.projectId || latest.graphId !== g.graphId) break;
+          try {
+            await api.apiUiRecover({
+              target: {
+                projectId: latest.projectId,
+                graphId: latest.graphId,
+                nodeId,
+                expectedRevision: latest.revision
+              },
+              operationId: p.operationId
+            });
+          } catch {}
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(() => {
+      void pollOne();
+    }, 7000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [pendingAsyncKey, dockHiddenFor]);
 
   // Studio render bridge from MCP
   useEffect(() => {
@@ -1623,8 +1699,10 @@ export function App() {
     () =>
       (graph?.edges ?? []).map((e: Any) => {
         const baseRole = roleLabel(e.role) || ui(roles[e.role] ?? e.role);
+        const enter = enterStep(enterRef.current.edges, e.id, Date.now());
         return {
           id: e.id,
+          className: enterClass(enter),
           source: e.source.nodeId,
           target: e.target.nodeId,
           sourceHandle: e.source.portId,
@@ -1636,7 +1714,16 @@ export function App() {
               : e.resolution === 'unresolved'
                 ? ui('{role} · 待结果', { role: baseRole })
                 : baseRole,
-          type: 'default',
+          type: 'v2pill',
+          data: {
+            variant:
+              e.relation === 'composition'
+                ? 'composition'
+                : e.resolution === 'unresolved'
+                  ? 'unresolved'
+                  : 'normal',
+            enter
+          },
           markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15 },
           style: {
             opacity: selection.length
@@ -1653,11 +1740,7 @@ export function App() {
             strokeWidth:
               selection.includes(e.source.nodeId) || selection.includes(e.target.nodeId) ? 2.4 : 1.8,
             strokeDasharray: e.resolution === 'unresolved' ? '5 4' : undefined
-          },
-          labelStyle: { fill: 'var(--v2-ink)', fontSize: 11, fontWeight: 500 },
-          labelBgStyle: { fill: 'var(--v2-surface-solid)', fillOpacity: 0.94 },
-          labelBgPadding: [6, 3] as [number, number],
-          labelBgBorderRadius: 999
+          }
         };
       }),
     [graph, edgeIds, selection, theme, language]
@@ -2240,6 +2323,7 @@ export function App() {
               nodes={nodes}
               edges={edges}
               nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
               onNodesChange={onNodesChange}
               onEdgesChange={handleEdgeChanges}
               onConnect={onConnect}

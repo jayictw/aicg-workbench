@@ -5,6 +5,7 @@
 
 :root,
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --v2-bg: #0b0c0f;
   --v2-chrome: #18181b;
   --v2-grid: rgba(255, 255, 255, 0.055);
@@ -30,6 +31,14 @@
   --v2-backdrop: rgba(4, 5, 8, 0.62);
   --v2-radius: 14px;
   --v2-radius-lg: 18px;
+  --v2-edge-pill-bg: rgba(9, 10, 13, 0.82);
+  --v2-edge-pill-border: rgba(16, 185, 129, 0.55);
+  --v2-edge-pill-ink: #d1fae5;
+  --v2-edge-pill-muted-border: rgba(152, 162, 179, 0.45);
+  --v2-shimmer-base: #181b22;
+  --v2-shimmer-highlight: rgba(16, 185, 129, 0.14);
+  --v2-gen-glow: rgba(16, 185, 129, 0.34);
+  --v2-gen-overlay: rgba(9, 10, 14, 0.54);
 
   /* Bridge legacy CSS tokens for reused heavy modules (Studio, Composition, BatchImport) */
   --page: var(--v2-bg);
@@ -59,6 +68,7 @@
 }
 
 :root[data-theme="light"] {
+  color-scheme: light;
   --v2-bg: #f4f5f8;
   --v2-chrome: #f4f4f5;
   --v2-grid: rgba(15, 23, 42, 0.075);
@@ -84,6 +94,14 @@
   --v2-backdrop: rgba(15, 23, 42, 0.34);
   --v2-radius: 16px;
   --v2-radius-lg: 20px;
+  --v2-edge-pill-bg: rgba(255, 255, 255, 0.94);
+  --v2-edge-pill-border: rgba(24, 24, 27, 0.32);
+  --v2-edge-pill-ink: #18181b;
+  --v2-edge-pill-muted-border: rgba(100, 116, 139, 0.40);
+  --v2-shimmer-base: #eef1f6;
+  --v2-shimmer-highlight: rgba(24, 24, 27, 0.08);
+  --v2-gen-glow: rgba(24, 24, 27, 0.24);
+  --v2-gen-overlay: rgba(255, 255, 255, 0.64);
 
   --page: var(--v2-bg);
   --canvas: var(--v2-bg);
@@ -356,6 +374,33 @@ h1, h2, h3, h4, p { margin: 0; }
 .v2-agent-pill.is-connected .v2-status-dot { background: #10b981; }
 .v2-agent-pill.has-pending .v2-status-dot { background: var(--v2-warn); animation: v2pulse 1.5s infinite; }
 @keyframes v2pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.v2-agent-pill.is-active .v2-status-dot { background: var(--v2-accent); animation: v2pulse 0.9s infinite; }
+
+/* Agent activity HUD (latest MCP canvas write, auto-dismisses after 6 s) */
+.v2-agent-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  max-width: 340px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--v2-ink);
+  background: var(--v2-surface-solid);
+  border: 1px solid var(--v2-accent);
+  box-shadow: 0 0 0 2px var(--v2-accent-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  animation: v2-hud-in 0.22s ease-out both;
+}
+.v2-agent-activity svg { color: var(--v2-accent); flex: none; }
+.v2-agent-activity strong { font-weight: 650; flex: none; }
+.v2-agent-activity-summary { color: var(--v2-muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.v2-agent-activity em { font-style: normal; color: var(--v2-muted); flex: none; }
+.v2-agent-activity.is-rejected { border-color: var(--v2-warn); box-shadow: 0 0 0 2px var(--v2-warn-soft); }
+.v2-agent-activity.is-rejected svg { color: var(--v2-warn); }
+@keyframes v2-hud-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 
 .v2-dirty-dot {
   width: 6px;
@@ -686,6 +731,16 @@ h1, h2, h3, h4, p { margin: 0; }
   object-fit: cover;
   display: block;
 }
+.v2-node-media video:fullscreen,
+.card-video video:fullscreen,
+video:fullscreen {
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
 .v2-node-empty {
   display: flex;
   flex-direction: column;
@@ -698,6 +753,116 @@ h1, h2, h3, h4, p { margin: 0; }
 }
 .v2-node-empty strong { font-size: 13px; color: var(--v2-ink); font-weight: 600; }
 .v2-node-empty small { font-size: 11.5px; }
+
+/* In-flight generation skeleton shimmer & breathing border (V1.2.2 2.3) */
+.v2-node.is-generating {
+  border-color: var(--v2-accent);
+  animation: v2-gen-breathe 2.2s ease-in-out infinite;
+}
+@keyframes v2-gen-breathe {
+  0%, 100% { box-shadow: 0 0 0 2px var(--v2-accent-soft), var(--v2-shadow-sm); }
+  50% { box-shadow: 0 0 0 4px var(--v2-gen-glow), var(--v2-shadow-md); }
+}
+.v2-node-media.is-skeleton {
+  background: var(--v2-shimmer-base);
+}
+.v2-node-skeleton {
+  position: relative;
+  width: 100%;
+  min-height: 136px;
+  padding: 22px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  text-align: center;
+  overflow: hidden;
+}
+.v2-node-skeleton::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    var(--v2-shimmer-highlight) 50%,
+    transparent 80%
+  );
+  transform: translateX(-100%);
+  animation: v2-shimmer 1.85s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes v2-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+.v2-node-skeleton-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--v2-accent-soft);
+  color: var(--v2-accent);
+  position: relative;
+  z-index: 1;
+}
+.v2-node-skeleton-title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--v2-ink);
+  font-variant-numeric: tabular-nums;
+  position: relative;
+  z-index: 1;
+}
+.v2-node-skeleton-sub {
+  font-size: 11.5px;
+  color: var(--v2-muted);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  position: relative;
+  z-index: 1;
+}
+.v2-node-media.has-gen-overlay img,
+.v2-node-media.has-gen-overlay video {
+  opacity: 0.45;
+  transition: opacity 0.2s ease;
+}
+.v2-node-gen-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--v2-gen-overlay);
+  backdrop-filter: blur(3px);
+  pointer-events: none;
+  z-index: 3;
+}
+.v2-node-gen-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--v2-ink);
+  background: var(--v2-surface-solid);
+  border: 1px solid var(--v2-accent);
+  box-shadow: var(--v2-shadow-sm);
+}
+.v2-node-gen-pill svg { color: var(--v2-accent); }
+.v2-foot-generating {
+  color: var(--v2-accent);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
 .v2-node-text {
   margin: 0 8px;
   padding: 12px;
@@ -1260,6 +1425,53 @@ h1, h2, h3, h4, p { margin: 0; }
   height: 86px !important;
 }
 .react-flow__attribution { display: none; }
+
+/* Edge role labels: readable pill badges (counter-scaled when zoomed out, see PillEdge.tsx) */
+.v2-edge-pill {
+  position: absolute;
+  pointer-events: none;
+  transform-origin: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--v2-edge-pill-ink);
+  background: var(--v2-edge-pill-bg);
+  border: 1px solid var(--v2-edge-pill-border);
+  box-shadow: var(--v2-shadow-sm);
+  backdrop-filter: blur(6px);
+  transition: opacity 0.14s ease, border-color 0.14s ease;
+}
+.v2-edge-pill.is-unresolved {
+  color: var(--v2-muted);
+  border-style: dashed;
+  border-color: var(--v2-edge-pill-muted-border);
+}
+.v2-edge-pill.is-selected {
+  border-color: var(--v2-accent);
+  box-shadow: 0 0 0 2px var(--v2-accent-soft), var(--v2-shadow-sm);
+}
+
+/* Staggered entrance for nodes/edges that arrive together in one snapshot (e.g. an MCP batch). */
+.react-flow__node.v2-enter .v2-node { animation: v2-node-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.react-flow__edge.v2-enter { animation: v2-fade-in 0.26s ease-out backwards; }
+.v2-edge-pill.v2-enter { animation: v2-fade-in 0.26s ease-out backwards; }
+.v2-enter.v2-enter-1, .react-flow__node.v2-enter-1 .v2-node { animation-delay: 120ms; }
+.v2-enter.v2-enter-2, .react-flow__node.v2-enter-2 .v2-node { animation-delay: 240ms; }
+.v2-enter.v2-enter-3, .react-flow__node.v2-enter-3 .v2-node { animation-delay: 360ms; }
+.v2-enter.v2-enter-4, .react-flow__node.v2-enter-4 .v2-node { animation-delay: 480ms; }
+.v2-enter.v2-enter-5, .react-flow__node.v2-enter-5 .v2-node { animation-delay: 600ms; }
+.v2-enter.v2-enter-6, .react-flow__node.v2-enter-6 .v2-node { animation-delay: 720ms; }
+.v2-enter.v2-enter-7, .react-flow__node.v2-enter-7 .v2-node { animation-delay: 840ms; }
+.v2-enter.v2-enter-8, .react-flow__node.v2-enter-8 .v2-node { animation-delay: 960ms; }
+@keyframes v2-node-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes v2-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__node.v2-enter .v2-node, .react-flow__edge.v2-enter, .v2-edge-pill.v2-enter, .v2-agent-activity, .v2-node.is-generating, .v2-node-skeleton::before { animation: none; }
+}
 
 @media (max-width: 1080px) {
   .v2-dock { width: calc(100% - 32px); bottom: 12px; }

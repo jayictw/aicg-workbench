@@ -1,8 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Sun, Moon, Save, Settings, LogOut, Sparkles } from 'lucide-react';
+import { Sun, Moon, Save, Settings, LogOut, Sparkles, Activity } from 'lucide-react';
 import { ui, useUiLocale } from '../../shared/ui-locale.mjs';
 import { connectionState } from '../../shared/connection-state.mjs';
 import { api, type Any } from '../api';
+import {
+  diffAgentOperations,
+  latestAgentActivity,
+  shortSummary,
+  AGENT_ACTIVITY_MS,
+  type AgentActivity
+} from '../agent-activity';
 
 type TopBarProps = {
   graph: Any;
@@ -36,11 +43,15 @@ export function TopBar({
   useUiLocale(React);
   const [agentStatus, setAgentStatus] = useState<Any | null>(null);
   const [pendingSave, setPendingSave] = useState(false);
+  const [activity, setActivity] = useState<AgentActivity | null>(null);
   const revRef = useRef(0);
+  const seenOpsRef = useRef<Set<string> | null>(null);
   const scopeKey = `${graph.projectId}|${graph.graphId}`;
 
   useEffect(() => {
     let live = true;
+    seenOpsRef.current = null;
+    setActivity(null);
     const refresh = async () => {
       const ticket = ++revRef.current;
       try {
@@ -49,7 +60,16 @@ export function TopBar({
           api.libraryPersistenceStatus?.()
         ]);
         if (!live || ticket !== revRef.current) return;
-        if (st?.ok) setAgentStatus(st.value);
+        if (st?.ok) {
+          setAgentStatus(st.value);
+          const target = st.value?.target;
+          if (!target || `${target.projectId}|${target.graphId}` === scopeKey) {
+            const diff = diffAgentOperations(seenOpsRef.current, st.value?.recentOperations);
+            seenOpsRef.current = diff.seen;
+            const next = latestAgentActivity(diff.fresh);
+            if (next) setActivity(next);
+          }
+        }
         if (pers?.ok) setPendingSave(Boolean(pers.value?.pending && !pers.value.pending.stale));
       } catch {}
     };
@@ -62,6 +82,22 @@ export function TopBar({
       stop?.();
     };
   }, [scopeKey]);
+
+  useEffect(() => {
+    if (!activity) return;
+    const timer = setTimeout(() => setActivity(null), AGENT_ACTIVITY_MS);
+    return () => clearTimeout(timer);
+  }, [activity?.key]);
+
+  const activityLabel = !activity
+    ? ''
+    : activity.rejected
+      ? ui('AI 助手 · 操作未通过')
+      : activity.kind === 'undo'
+        ? ui('AI 助手 · 撤销修改')
+        : activity.kind === 'merge'
+          ? ui('AI 助手 · 拼接成片')
+          : ui('AI 助手 · 修改画布');
 
   const scopedStatus =
     agentStatus?.target && `${agentStatus.target.projectId}|${agentStatus.target.graphId}` !== scopeKey
@@ -113,11 +149,28 @@ export function TopBar({
       </div>
 
       <div className="v2-topbar-right">
+        {activity && (
+          <span
+            key={activity.key}
+            className={'v2-agent-activity' + (activity.rejected ? ' is-rejected' : '')}
+            role="status"
+            aria-live="polite"
+            title={activity.summary || undefined}
+          >
+            <Activity size={12} />
+            <strong>{activityLabel}</strong>
+            {activity.summary ? (
+              <span className="v2-agent-activity-summary">{shortSummary(activity.summary)}</span>
+            ) : null}
+            {activity.count > 1 ? <em>{ui('{count} 步', { count: activity.count })}</em> : null}
+          </span>
+        )}
         <button
           type="button"
           className={
             'v2-agent-pill' +
-            (pendingCount > 0 ? ' has-pending' : connected ? ' is-connected' : '')
+            (pendingCount > 0 ? ' has-pending' : connected ? ' is-connected' : '') +
+            (activity && !activity.rejected ? ' is-active' : '')
           }
           onClick={onOpenAgent}
           title={ui('打开 AI 助手协作与审批中心')}

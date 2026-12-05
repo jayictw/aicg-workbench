@@ -1,9 +1,9 @@
 import {exact,id,fail} from './core.mjs';
 // Selection stores task identity/order only. Result identity is resolved afresh.
-export function validateMergeTasks(g,value){
+export function validateMergeTasks(g,value,{history=false}={}){
  if(value===undefined)return;
  exact(value,['version','taskNodeIds']);if(value.version!==1||!Array.isArray(value.taskNodeIds)||new Set(value.taskNodeIds).size!==value.taskNodeIds.length)fail('MERGE_TASKS','影片勾選順序格式或版本無效');
- for(const taskId of value.taskNodeIds){id(taskId);const n=g.nodes.find(n=>n.id===taskId);if(n?n.kind!=='generate.video':!g.tombstones.some(t=>t.nodeId===taskId))fail('MERGE_TASKS','順序只接受影片任務；失效項須明確排除');}
+ for(const taskId of value.taskNodeIds){id(taskId);const n=g.nodes.find(n=>n.id===taskId);if(n?n.kind!=='generate.video':(!history&&!g.tombstones.some(t=>t.nodeId===taskId)))fail('MERGE_TASKS','順序只接受影片任務；失效項須明確排除');}
 }
 export function mergeTaskIds(g){return [...(g.sequence.mergeTasks?.taskNodeIds??[])];}
 export function currentTaskVideo(g,taskId){

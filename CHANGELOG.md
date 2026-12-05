@@ -2,6 +2,15 @@
 
 All notable changes to AICG Workbench. Releases are published as GitHub pre-releases; Windows and macOS packages are unsigned open-source builds.
 
+## [v1.2.2] — 2026-12-05
+
+Platforms: Windows x64 · macOS Apple Silicon `arm64` + Intel `x64`.
+
+- **Dark / light dual-theme main-process dialogs.** Replaced harsh white Windows native `showMessageBox` dialogs across every generation confirmation (`GenerationConfirmWindow`, with 800 ms anti-misclick unlock, origin badge and Cancel-by-default), unsaved-exit warning, discard confirmation and MCP client authorization (`NativeMessageWindow`), and removed the duplicate in-dock confirmation modal.
+- **In-flight generation feedback.** Memory-only `PendingGenerations` tracking, dual-theme card shimmer skeleton, breathing border and live elapsed counter (`Generating · 18s`) across generic providers and BytePlus runs.
+- **Canvas polish & Agent HUD.** Counter-scaled edge role pill badges (`PillEdge`), top-bar bilingual Agent activity HUD, staggered batch entrance animation, auto-hiding in-card video controls, main-window video fullscreen playback, dark/light native video overflow menu (`color-scheme` + `nativeTheme`), and unblocked mouse-wheel canvas zoom over video cards.
+- **Single-call MCP `tempId` wiring & 48-op atomic batches.** `canvas_context_execute` and `canvas_context_propose` accept `create_node.tempId` for same-call wiring (including prompt/text `versionId` auto-binding and `tempIdMap` receipts) with atomic batch capacity raised from 16/32 to 48 and single-step undo across `task_video_order`.
+
 ## [v1.2.1] — 2026-12-04
 
 Platforms: Windows x64 · macOS Apple Silicon `arm64` + Intel `x64`.
@@ -36,6 +45,7 @@ Platforms: Windows x64 · macOS Apple Silicon `arm64` + Intel `x64`.
 - Open local stdio MCP so an authorized agent can read and edit the canvas alongside you.
 - Adapted cloud image/video models with text, first-frame, first/last-frame, multi-reference and reference-video entry modes; local AUTOMATIC1111 SD WebUI text-to-image.
 
+[v1.2.2]: https://github.com/jayictw/aicg-workbench/releases/tag/v1.2.2
 [v1.2.1]: https://github.com/jayictw/aicg-workbench/releases/tag/v1.2.1
 [v1.2.0]: https://github.com/jayictw/aicg-workbench/releases/tag/v1.2.0
 [v1.1.0]: https://github.com/jayictw/aicg-workbench/releases/tag/v1.1.0

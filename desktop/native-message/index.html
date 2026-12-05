@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AICG Workbench</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="nm-shell" role="alertdialog" aria-modal="true" aria-labelledby="nm-heading" aria-describedby="nm-detail">
+    <header class="nm-head">
+      <div class="nm-head-left">
+        <span class="nm-mark" aria-hidden="true">A</span>
+        <span id="nm-title" class="nm-title">AICG Workbench</span>
+      </div>
+    </header>
+
+    <main class="nm-body">
+      <div class="nm-row">
+        <div id="nm-icon" class="nm-icon is-info" aria-hidden="true">!</div>
+        <div class="nm-copy">
+          <h1 id="nm-heading" class="nm-heading"></h1>
+          <p id="nm-detail" class="nm-detail" hidden></p>
+        </div>
+      </div>
+    </main>
+
+    <footer id="nm-foot" class="nm-foot"></footer>
+  </div>
+  <script src="./app.js"></script>
+</body>
+</html>

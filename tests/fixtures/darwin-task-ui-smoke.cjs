@@ -241,18 +241,54 @@ async function taskUiEvidence(win, { phase, invoke, projectTitle, imageLabel, vi
     await click(modelSettings + ' header button');
     await visible(modelSettings, 0);
 
-    // LibTvDock shows the seeded route, previews cleanly without sending, and cancels cleanly
+    // LibTvDock shows the seeded route, goes straight to the single main-process GenerationConfirmWindow
+    // (zero duplicate in-renderer confirm modal), renders in English with zero CJK chrome, and cancels cleanly
     await wait('synthetic model option', (selector, id) => !!document.querySelector(selector)?.querySelector('option[value="'+id+'"]'),
       dock+' select[data-v2-control="model-select"]',routeId);
     const priorRuns = (await invoke('read')).graph.runs;
+    const { BrowserWindow } = require('electron');
     await click(dock+' .v2-dock-cta button.v2-primary', null, false, true);
-    await visible(confirmModal);
-    const confirmHeading = await run(() => document.querySelector('.v2-modal.is-compact h2')?.innerText.trim());
-    assert.equal(confirmHeading, 'Confirm Image Generation');
-    await click(confirmModal+' button[data-v2-action="cancel-confirm"]', null, false, true);
-    await visible(confirmModal, 0);
+    let confirmWin = null;
+    for (let i = 0; i < 80; i++) {
+      confirmWin = BrowserWindow.getAllWindows().find(w => w !== win && !w.isDestroyed());
+      if (confirmWin) break;
+      await sleep(100);
+    }
+    assert.ok(confirmWin, 'Main-process GenerationConfirmWindow did not open');
+    try {
+      await visible(confirmModal, 0);
+      let confirmState = null;
+      for (let i = 0; i < 60; i++) {
+        confirmState = await confirmWin.webContents.executeJavaScript(`(() => ({
+          theme: document.documentElement.dataset.theme,
+          title: document.getElementById('gc-title')?.textContent?.trim() ?? '',
+          message: document.getElementById('gc-message')?.textContent?.trim() ?? '',
+          cancelText: document.getElementById('btn-cancel')?.textContent?.trim() ?? '',
+          text: document.body?.innerText ?? '',
+          detailText: document.getElementById('gc-detail-text')?.textContent ?? ''
+        }))()`).catch(() => null);
+        if (confirmState?.title && confirmState?.message && confirmState?.cancelText) break;
+        await sleep(50);
+      }
+      assert.ok(confirmState?.title && confirmState?.message && confirmState?.cancelText,
+        'Confirm window failed to render: ' + JSON.stringify(confirmState));
+      assert.equal(/[\u4e00-\u9fff]/.test(confirmState.text), false,
+        'Main-process confirm modal leaked CJK in English mode: ' + confirmState.text);
+      assert.equal(/[\u4e00-\u9fff]/.test(confirmState.detailText), false,
+        'Main-process confirm modal detail leaked CJK in English mode: ' + confirmState.detailText);
+    } finally {
+      if (confirmWin && !confirmWin.isDestroyed()) confirmWin.close();
+      for (let i = 0; i < 60; i++) {
+        if (!BrowserWindow.getAllWindows().some(w => w !== win && !w.isDestroyed())) break;
+        await sleep(50);
+      }
+    }
+    await wait('generate CTA re-enabled after cancel', selector => {
+      const btn = document.querySelector(selector);
+      return Boolean(btn && !btn.disabled);
+    }, dock+' .v2-dock-cta button.v2-primary');
     assert.equal((await readTask()).route, routeId);
-    assert.deepEqual((await invoke('read')).graph.runs, priorRuns, 'Preview cancellation created a run');
+    assert.deepEqual((await invoke('read')).graph.runs, priorRuns, 'Confirm cancellation created a run');
 
     // Edit prompt via LibTvDock, save only, then verify macOS Cmd+Z / Cmd+Shift+Z (rejecting Ctrl+Z)
     await change(dock+' .v2-dock-textarea', editText);

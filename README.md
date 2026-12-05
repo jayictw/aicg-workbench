@@ -106,19 +106,19 @@ Then ask your agent: *"Check the AICG workbench status and read my test project.
 | --- | ---: | --- |
 | Workbench & projects | 5 | Check status, open the app, list / create / open projects |
 | Read the canvas | 9 | Read canvas, tasks and media with paging; discover the real models and parameters a task supports |
-| Edit, propose & undo | 9 | Atomic batches of up to 16 canvas changes (nodes, wiring, prompts, modes), proposals for you to review, undo, receipts |
+| Edit, propose & undo | 9 | Atomic batches of up to 48 canvas changes with same-call `tempId` node creation & wiring, proposals for you to review, undo, receipts |
 | Generate & video | 9 | Preview a generation, request it (you confirm locally), track status, recover downloads, extract frame 0, rehearse with a free local mock |
 | Media, library & final cut | 11 | Chunked upload, session drop-off box for large images / MP4s, material library, strict lossless merge |
 | 3D studio | 5 | Pose mannequins, place props, set light / backdrop / camera, undo, render reference PNGs |
 
 Recommended workflow, permissions and examples: [docs/AGENT-GUIDE.zh-CN.md](docs/AGENT-GUIDE.zh-CN.md) · Blender previz: [English](docs/BLENDER-PREVIZ-GUIDE.en.md) / [中文](docs/BLENDER-PREVIZ-GUIDE.zh-CN.md) · Skill: [skills/aicg-blender-previz](skills/aicg-blender-previz/SKILL.md)
 
-## What's new in v1.2.1
+## What's new in v1.2.2
 
-- **Results land in the task node** — every provider now publishes results into the originating task node, so you can keep wiring downstream and strictly merge clips without extra steps.
-- **Google Gemini Interactions & Settings Center v2** — Nano Banana 2.1 support, per-connection key status and quicker provider setup.
-- **3D studio lighting, backdrop, framing and props over MCP** — agents can stage complete reference shots; Blender 4.5 headless previz fixed.
-- **30 reliability fixes** across async provider polling, dock drafts, undo conflicts, lock / backup recovery and i18n.
+- **Dark / light native main-process dialogs** — generation confirmations (with 800 ms anti-misclick unlock and no duplicate dock modal), unsaved-exit warnings, discard confirmations and MCP authorization prompts now match the active theme with zero white OS dialogs.
+- **Live in-flight generation feedback** — card shimmer skeleton, breathing border and live elapsed timer (`Generating · 18s`) while cloud or local renders are running.
+- **Canvas & video UX polish** — readable zoom-scaled edge role pills, top-bar Agent activity HUD, staggered batch entrance, working video fullscreen, themed video menus and smooth wheel zoom over video cards.
+- **Single-call MCP `tempId` wiring & 48-op batches** — agents can create, wire and order an entire multi-shot storyboard in one atomic `canvas_context_execute` call (up to 48 changes) with single-step undo.
 
 Full history: [CHANGELOG.md](CHANGELOG.md)
 

@@ -11455,6 +11455,10 @@ export const messages = Object.freeze({
   "zh-CN": "\n\n本次只向本机服务发送提示词和设置。超时或结果未知时不会自动重发。",
   "en": "\n\nOnly the prompt and settings are sent to the local service. The request is never automatically resent after a timeout or an unknown outcome."
  },
+ "本次只向本机服务发送提示词和设置。超时或结果未知时不会自动重发。": {
+  "zh-CN": "本次只向本机服务发送提示词和设置。超时或结果未知时不会自动重发。",
+  "en": "Only the prompt and settings are sent to the local service. The request is never automatically resent after a timeout or an unknown outcome."
+ },
  "本地图片已加入画布，请保存项目。": {
   "zh-CN": "本地图片已加入画布，请保存项目。",
   "en": "The local image is on the canvas. Save the project to keep it."
@@ -12527,5 +12531,33 @@ export const messages = Object.freeze({
  "刷新恢复工作台":{"zh-CN":"刷新恢复工作台","en":"Reload workbench"},
  "尺寸模式":{"zh-CN":"尺寸模式","en":"Dimension mode"},
  "预设比例 / 分辨率":{"zh-CN":"预设比例 / 分辨率","en":"Preset ratio / resolution"},
- "自定义像素尺寸":{"zh-CN":"自定义像素尺寸","en":"Custom pixel dimensions"}
+ "自定义像素尺寸":{"zh-CN":"自定义像素尺寸","en":"Custom pixel dimensions"},
+ "AI 助手 · 修改画布":{"zh-CN":"AI 助手 · 修改画布","en":"AI Assistant · Edited canvas"},
+ "AI 助手 · 撤销修改":{"zh-CN":"AI 助手 · 撤销修改","en":"AI Assistant · Undid a change"},
+ "AI 助手 · 拼接成片":{"zh-CN":"AI 助手 · 拼接成片","en":"AI Assistant · Merging clips"},
+ "AI 助手 · 操作未通过":{"zh-CN":"AI 助手 · 操作未通过","en":"AI Assistant · Change rejected"},
+ "{count} 步":{"zh-CN":"{count} 步","en":"{count} steps"},
+ "生成中":{"zh-CN":"生成中","en":"Generating"},
+ "云端渲染中":{"zh-CN":"云端渲染中","en":"Rendering in cloud"},
+ "下载结果中":{"zh-CN":"下载结果中","en":"Downloading result"},
+ "生成新版本中":{"zh-CN":"生成新版本中","en":"Generating new version"},
+ "AI 助手发起 · 等待结果返回":{"zh-CN":"AI 助手发起 · 等待结果返回","en":"Triggered by AI Assistant · Waiting for result"},
+ "等待模型返回结果…":{"zh-CN":"等待模型返回结果…","en":"Waiting for model output…"},
+ "单次生成确认":{"zh-CN":"单次生成确认","en":"Single generation confirmation"},
+ "你点击发起":{"zh-CN":"你点击发起","en":"Triggered by you"},
+ "AI 助手发起":{"zh-CN":"AI 助手发起","en":"Triggered by AI Assistant"},
+ "工程模拟 · 不扣费":{"zh-CN":"工程模拟 · 不扣费","en":"Engineering mock · No charge"},
+ "本机免费 · 不扣费":{"zh-CN":"本机免费 · 不扣费","en":"Local · No charge"},
+ "单次请求 · 可能计费":{"zh-CN":"单次请求 · 可能计费","en":"Single request · May incur fees"},
+ "模型":{"zh-CN":"模型","en":"Model"},
+ "连接":{"zh-CN":"连接","en":"Connection"},
+ "模式":{"zh-CN":"模式","en":"Mode"},
+ "输入 / 输出":{"zh-CN":"输入 / 输出","en":"Inputs / Output"},
+ "查看完整请求摘要":{"zh-CN":"查看完整请求摘要","en":"View full request summary"},
+ "本次生成由本机 AI 助手发起":{"zh-CN":"本次生成由本机 AI 助手发起","en":"This generation was requested by your local AI Assistant"},
+ "AI 助手不能代替你批准扣费，请核对上方模型、参数与素材后再决定。":{"zh-CN":"AI 助手不能代替你批准扣费，请核对上方模型、参数与素材后再决定。","en":"An AI Assistant cannot approve paid calls for you. Review the model, parameters and inputs above before deciding."},
+ "请核对":{"zh-CN":"请核对","en":"Review"},
+ "请稍候再点击确认":{"zh-CN":"请稍候再点击确认","en":"Please wait a moment before confirming"},
+ "确认未完成，请重试或取消":{"zh-CN":"确认未完成，请重试或取消","en":"Confirmation did not complete; try again or cancel"},
+ "已取消本次生成":{"zh-CN":"已取消本次生成","en":"Generation cancelled"}
 });

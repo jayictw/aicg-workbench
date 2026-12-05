@@ -13,7 +13,7 @@ import {
   Loader2,
   Link2
 } from 'lucide-react';
-import { ui, uiFeedback, uiDetails, sanitizeUiDetails, useUiLocale } from '../../shared/ui-locale.mjs';
+import { ui, uiFeedback, sanitizeUiDetails, useUiLocale } from '../../shared/ui-locale.mjs';
 import { effectiveInput, validateConnection } from '../../shared/core.mjs';
 import {
   modelChoice,
@@ -105,8 +105,6 @@ export function LibTvDock({
   const [promptText, setPromptText] = useState('');
   const [popover, setPopover] = useState<'none' | 'picker' | 'more' | 'byteplus'>('none');
   const [pickerRole, setPickerRole] = useState<string>('FIRST_FRAME');
-  const [confirmPreview, setConfirmPreview] = useState<Any | null>(null);
-  const [confirmTarget, setConfirmTarget] = useState<Any | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [taskFeedback, setTaskFeedback] = useState<{
@@ -681,7 +679,7 @@ export function LibTvDock({
     }
   }
 
-  // Smooth 1-Click Generate Flow: auto-apply -> fresh context -> preview -> show clean confirmation modal
+  // Smooth 1-Click Generate Flow: auto-apply -> fresh context -> preview -> single main-process dark confirmation modal
   async function handleStartGenerate() {
     if (!routeId) {
       onOpenSettings('engines');
@@ -730,72 +728,64 @@ export function LibTvDock({
         })
       );
       if (!preview.ok) throw { code: preview.code };
-      setConfirmTarget(freshTarget);
-      setConfirmPreview(preview);
+      await submitPreview(preview, freshTarget);
     } catch (e: any) {
-      setError(e.code ?? 'TASK_SETTINGS_INVALID');
+      const code = String(e?.code ?? '');
+      if (code.endsWith('_CONFIRMATION_CANCELLED') || code === 'CONFIRM_CANCELLED') {
+        onNotify(ui('已取消本次生成'));
+      } else {
+        setError(code || 'TASK_SETTINGS_INVALID');
+      }
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleConfirmSubmit() {
-    if (!confirmPreview || !confirmTarget) return;
-    setBusy(true);
-    setError('');
-    setTaskFeedback(null);
-    const p = confirmPreview;
-    const t = confirmTarget;
-    setConfirmPreview(null);
-    setConfirmTarget(null);
-    try {
-      const res = await unwrap(api.apiUiSubmit({ target: t, previewId: p.previewId }));
-      if (res?.canvasImported) window.dispatchEvent(new Event('c5-state-changed'));
-      else void refreshContextNow();
-      if (res?.status === 'COMPLETED') {
-        setTaskFeedback(null);
-        onNotify(
-          res.canvasImported
-            ? ui('生成完成！结果已自动加入画布，记得点右上角「保存」')
-            : res.canvasAlreadyImported
-              ? ui('该生成结果已在画布中')
-              : ui('生成已完成并保存，可在「更多 → 已完成结果」导入画布')
-        );
-      } else if (res?.status === 'ACCEPTED') {
-        setTaskFeedback(null);
-        onNotify(ui('任务已提交云端，正在自动查询生成进度…'));
-      } else if (
-        res?.status === 'FAILED' ||
-        res?.status === 'SUBMISSION_UNKNOWN' ||
-        res?.status === 'DOWNLOAD_PENDING' ||
-        res?.status === 'PERSISTENCE_BLOCKED'
-      ) {
-        const safeProviderMsg =
-          typeof res?.providerMessage === 'string' && res.providerMessage.trim()
-            ? sanitizeUiDetails(res.providerMessage.trim())
-            : null;
-        setTaskFeedback({
-          status: res.status,
-          diagnostic: res.diagnostic ?? '',
-          httpStatus: Number.isInteger(res?.httpStatus) ? res.httpStatus : null,
-          providerCode: typeof res?.providerCode === 'string' ? res.providerCode : null,
-          providerMessage: safeProviderMsg,
-          requestId: typeof res?.requestId === 'string' ? res.requestId : null
-        });
-        const baseMsg = res?.diagnostic ? ui(res.diagnostic) : ui('生成任务未完成');
-        const detailParts = [
-          Number.isInteger(res?.httpStatus) ? `HTTP ${res.httpStatus}` : '',
-          typeof res?.providerCode === 'string' ? res.providerCode : '',
-          safeProviderMsg ?? ''
-        ].filter(Boolean);
-        onNotify(detailParts.length ? `${baseMsg}: ${detailParts.join(' · ')}` : baseMsg, true);
-      } else if (res?.diagnostic) {
-        onNotify(ui(res.diagnostic));
-      }
-    } catch (e: any) {
-      setError(e.code ?? 'TASK_SETTINGS_INVALID');
-    } finally {
-      setBusy(false);
+  async function submitPreview(p: Any, t: Any) {
+    const res = await unwrap(api.apiUiSubmit({ target: t, previewId: p.previewId }));
+    if (res?.canvasImported) window.dispatchEvent(new Event('c5-state-changed'));
+    else void refreshContextNow();
+    if (res?.status === 'CANCELLED') {
+      onNotify(ui('已取消本次生成'));
+    } else if (res?.status === 'COMPLETED') {
+      setTaskFeedback(null);
+      onNotify(
+        res.canvasImported
+          ? ui('生成完成！结果已自动加入画布，记得点右上角「保存」')
+          : res.canvasAlreadyImported
+            ? ui('该生成结果已在画布中')
+            : ui('生成已完成并保存，可在「更多 → 已完成结果」导入画布')
+      );
+    } else if (res?.status === 'ACCEPTED') {
+      setTaskFeedback(null);
+      onNotify(ui('任务已提交云端，正在自动查询生成进度…'));
+    } else if (
+      res?.status === 'FAILED' ||
+      res?.status === 'SUBMISSION_UNKNOWN' ||
+      res?.status === 'DOWNLOAD_PENDING' ||
+      res?.status === 'PERSISTENCE_BLOCKED'
+    ) {
+      const safeProviderMsg =
+        typeof res?.providerMessage === 'string' && res.providerMessage.trim()
+          ? sanitizeUiDetails(res.providerMessage.trim())
+          : null;
+      setTaskFeedback({
+        status: res.status,
+        diagnostic: res.diagnostic ?? '',
+        httpStatus: Number.isInteger(res?.httpStatus) ? res.httpStatus : null,
+        providerCode: typeof res?.providerCode === 'string' ? res.providerCode : null,
+        providerMessage: safeProviderMsg,
+        requestId: typeof res?.requestId === 'string' ? res.requestId : null
+      });
+      const baseMsg = res?.diagnostic ? ui(res.diagnostic) : ui('生成任务未完成');
+      const detailParts = [
+        Number.isInteger(res?.httpStatus) ? `HTTP ${res.httpStatus}` : '',
+        typeof res?.providerCode === 'string' ? res.providerCode : '',
+        safeProviderMsg ?? ''
+      ].filter(Boolean);
+      onNotify(detailParts.length ? `${baseMsg}: ${detailParts.join(' · ')}` : baseMsg, true);
+    } else if (res?.diagnostic) {
+      onNotify(ui(res.diagnostic));
     }
   }
 
@@ -1949,86 +1939,6 @@ export function LibTvDock({
           </div>
         </div>
       </aside>
-
-      {/* Clean 1-Click Confirmation Modal (Preserves 100% Backend Preview + Native Safety) */}
-      {confirmPreview && (
-        <div className="v2-overlay" onClick={() => setConfirmPreview(null)}>
-          <div className="v2-modal is-compact" onClick={e => e.stopPropagation()}>
-            <header className="v2-modal-head">
-              <h2>{isVideo ? ui('确认本次视频生成') : ui('确认本次图片生成')}</h2>
-              <button type="button" className="v2-ghost" onClick={() => setConfirmPreview(null)}>
-                <X size={16} />
-              </button>
-            </header>
-            <div className="v2-modal-body">
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                  padding: 12,
-                  borderRadius: 12,
-                  background: 'var(--v2-raised)',
-                  border: '1px solid var(--v2-border)'
-                }}
-              >
-                {selected[0] && (
-                  <img
-                    src={`canvas://media/${selected[0].mediaVersionId}`}
-                    alt={ui('参考图')}
-                    style={{ width: 64, height: 48, objectFit: 'cover', borderRadius: 8 }}
-                  />
-                )}
-                <div style={{ minWidth: 0, fontSize: 12.5 }}>
-                  <div style={{ fontWeight: 650 }}>
-                    {confirmPreview.summary?.modelName ?? choice?.model?.displayName}
-                  </div>
-                  <div className="v2-muted" style={{ fontSize: 12, marginTop: 2 }}>
-                    {modeLabel(confirmPreview.summary?.mode ?? '')}
-                    {confirmPreview.summary?.parameters?.aspect_ratio
-                      ? ` · ${confirmPreview.summary.parameters.aspect_ratio}`
-                      : ''}
-                    {confirmPreview.summary?.parameters?.duration
-                      ? ui(' · {seconds} 秒', { seconds: confirmPreview.summary.parameters.duration })
-                      : ''}
-                    {confirmPreview.summary?.parameters?.resolution
-                      ? ` · ${confirmPreview.summary.parameters.resolution}`
-                      : ''}
-                  </div>
-                </div>
-              </div>
-
-              <p style={{ fontSize: 12.5, lineHeight: 1.6 }} className="v2-muted">
-                {confirmPreview.summary?.protocol === 'OLLAMA_IMAGE_0150'
-                  ? ui('本次将向本机 Ollama 发送单次生图请求，不产生云端费用。')
-                  : confirmPreview.summary?.protocol === 'SD_WEBUI_LOCAL'
-                    ? ui('本次将向本机 Stable Diffusion 发送单次生图请求，不产生云端费用。')
-                    : ui('本次将向所选模型厂商发送 1 次真实生成请求（可能产生费用，以账户实际计费为准）。生成完成后结果会自动加入画布，超时绝不自动重发。')}
-              </p>
-
-              {uiDetails(React, confirmPreview.summary, '技术详情')}
-            </div>
-            <footer className="v2-modal-foot">
-              <button
-                type="button"
-                data-v2-action="cancel-confirm"
-                onClick={() => setConfirmPreview(null)}
-              >
-                {ui('取消')}
-              </button>
-              <button
-                type="button"
-                className="v2-primary"
-                disabled={busy}
-                onClick={() => void handleConfirmSubmit()}
-              >
-                <Check size={14} />
-                <span>{ui('确认并生成')}</span>
-              </button>
-            </footer>
-          </div>
-        </div>
-      )}
     </>
   );
 }
