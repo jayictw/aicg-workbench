@@ -19,6 +19,7 @@ import {
   Film,
   FileText,
   FolderOpen,
+  Download,
   Box,
   Undo2,
   Redo2,
@@ -531,6 +532,7 @@ export function App() {
                 editText: (id: string) => handlers.current.editText(id),
                 extractFirstFrame: (id: string) => handlers.current.extractFirstFrame(id),
                 view: (...args: any[]) => handlers.current.view(...args),
+                notify: (msg: string, isErr = false) => handlers.current.notify(msg, isErr),
                 changePrompt: (text: string) => handlers.current.changePrompt(text),
                 cancelPrompt: () => handlers.current.cancelPrompt(),
                 confirmPrompt: () => handlers.current.confirmPrompt(),
@@ -1109,6 +1111,7 @@ export function App() {
     }, ui('已提取第 0 帧为图片节点'));
   };
   handlers.current.view = viewMedia;
+  handlers.current.notify = notify;
 
   useEffect(() => {
     if (inlineDraftNode.current) cardDrafts.current.delete(inlineDraftNode.current);
@@ -2724,59 +2727,117 @@ export function App() {
       </div>
 
       {/* Media Lightbox Preview */}
-      {modal === 'media-view' && viewer && (
-        <div className="v2-overlay" onClick={() => { setModal(null); setViewer(null); }}>
-          <div className="v2-modal" onClick={e => e.stopPropagation()}>
-            <header className="v2-modal-head">
-              <h2>{graph.nodes.find((n: Any) => n.id === viewer.nodeId)?.label ?? ui('媒体预览')}</h2>
-              <button type="button" className="v2-ghost" onClick={() => { setModal(null); setViewer(null); }}>
-                <X size={16} />
-              </button>
-            </header>
-            <div className="v2-modal-body" style={{ alignItems: 'center' }}>
-              <div style={{ width: '100%', maxHeight: '58vh', display: 'flex', justifyContent: 'center' }}>
-                <V2Media
-                  type={graph.mediaVersions[viewer.mid].type}
-                  url={'canvas://media/' + viewer.mid}
-                  name={ui('预览')}
-                />
-              </div>
-            </div>
-            <footer className="v2-modal-foot">
-              {viewer.resultId && (
-                <ResultFileButton
-                  g={graph}
-                  nodeId={viewer.nodeId}
-                  resultId={viewer.resultId}
-                  mediaVersionId={viewer.mid}
-                />
-              )}
-              {viewer.resultId && (
-                <button
-                  type="button"
-                  className="v2-primary"
-                  onClick={async () => {
-                    const r = await command(
-                      { type: 'result.accept', nodeId: viewer.nodeId, resultId: viewer.resultId },
-                      ui('已采纳该版本')
-                    );
-                    if (r) {
-                      setModal(null);
-                      setViewer(null);
-                    }
-                  }}
-                >
-                  <Check size={14} />
-                  <span>{ui('采纳此版本')}</span>
+      {modal === 'media-view' && viewer && (() => {
+        const viewerNode = graph.nodes.find((n: Any) => n.id === viewer.nodeId);
+        const viewerMedia = graph.mediaVersions?.[viewer.mid];
+        const viewerResult = viewer.resultId ? graph.results?.[viewer.resultId] : null;
+        if (!viewerMedia) return null;
+        const isVideoMedia = viewerMedia.type === 'video';
+        const isAccepted = Boolean(viewerResult?.acceptance);
+        const isSelectedOutput = Boolean(
+          viewer.resultId && viewerNode?.payload?.selectedResultId === viewer.resultId
+        );
+        const extLabel = String(viewerMedia.ext ?? '').replace(/^\./, '').toUpperCase();
+        const mediaMetaText = [
+          viewerMedia.width && viewerMedia.height ? `${viewerMedia.width}×${viewerMedia.height}` : null,
+          extLabel || null
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        return (
+          <div className="v2-overlay" onClick={() => { setModal(null); setViewer(null); }}>
+            <div className="v2-modal is-media-viewer" onClick={e => e.stopPropagation()}>
+              <header className="v2-modal-head">
+                <div className="v2-media-viewer-head-title">
+                  <h2>{viewerNode?.label ?? ui('媒体预览')}</h2>
+                  {mediaMetaText && <span className="v2-badge">{mediaMetaText}</span>}
+                </div>
+                <button type="button" className="v2-ghost" aria-label={ui('关闭')} onClick={() => { setModal(null); setViewer(null); }}>
+                  <X size={16} />
                 </button>
-              )}
-              <button type="button" onClick={() => { setModal(null); setViewer(null); }}>
-                {ui('关闭')}
-              </button>
-            </footer>
+              </header>
+              <div className="v2-media-viewer-body">
+                <div className="v2-media-viewer-stage">
+                  <V2Media
+                    type={viewerMedia.type}
+                    url={'canvas://media/' + viewer.mid}
+                    name={viewerNode?.label ?? ui('预览')}
+                  />
+                </div>
+              </div>
+              <footer className="v2-modal-foot v2-media-viewer-foot">
+                <div className="v2-media-viewer-foot-group">
+                  {viewer.resultId && (
+                    <>
+                      <ResultFileButton
+                        g={graph}
+                        nodeId={viewer.nodeId}
+                        resultId={viewer.resultId}
+                        mediaVersionId={viewer.mid}
+                        action="save-as"
+                        className="v2-primary"
+                        icon={<Download size={14} />}
+                        label={isVideoMedia ? ui('另存视频') : ui('另存图片')}
+                        title={isVideoMedia ? ui('将此视频另存为可直接使用的高清文件') : ui('将此图片另存为可直接使用的高清文件')}
+                        onSuccess={v => notify(ui('已保存：{name}', { name: v.fileName }))}
+                        onError={msg => notify(msg, true)}
+                      />
+                      <ResultFileButton
+                        g={graph}
+                        nodeId={viewer.nodeId}
+                        resultId={viewer.resultId}
+                        mediaVersionId={viewer.mid}
+                        action="reveal"
+                        icon={<FolderOpen size={14} />}
+                        label={ui('打开文件位置')}
+                        title={ui('在文件夹中定位可直接使用的高清文件')}
+                        onError={msg => notify(msg, true)}
+                      />
+                    </>
+                  )}
+                </div>
+                <div className="v2-media-viewer-foot-group">
+                  {viewer.resultId && (
+                    isSelectedOutput ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="v2-selected-output-btn"
+                        title={ui('此版本已设为节点输出，供下游连线引用')}
+                      >
+                        <Check size={14} />
+                        <span>{ui('已设为当前输出')}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy || inlineDirty}
+                        title={ui('将此版本设为节点输出供下游连线使用（不会导出本地文件）')}
+                        onClick={async () => {
+                          await command(
+                            {
+                              type: isAccepted ? 'result.select' : 'result.accept',
+                              nodeId: viewer.nodeId,
+                              resultId: viewer.resultId
+                            },
+                            ui('已设为当前输出（供下游使用）')
+                          );
+                        }}
+                      >
+                        <Check size={14} />
+                        <span>{ui('设为当前输出')}</span>
+                      </button>
+                    )
+                  )}
+                  <button type="button" onClick={() => { setModal(null); setViewer(null); }}>
+                    {ui('关闭')}
+                  </button>
+                </div>
+              </footer>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Text / Script Node Editor */}
       {modal === 'editor' && editor && (

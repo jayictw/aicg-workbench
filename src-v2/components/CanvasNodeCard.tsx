@@ -10,6 +10,8 @@ import {
   Maximize2,
   MoreHorizontal,
   Camera,
+  Download,
+  FolderOpen,
   Check,
   X,
   Loader2
@@ -21,6 +23,7 @@ import { textRecord } from '../../shared/core.mjs';
 import { evaluateV2VCompatibility } from '../../shared/v2v-compatibility.mjs';
 import { CardVideo } from '../../src/CardVideo';
 import { CompositionNode } from '../../src/CompositionNode';
+import { ResultFileButton } from '../../src/ResultFileButton';
 import { VideoProgress } from '../../src/VideoProgress';
 import { modeLabel, roleLabel, type Any } from '../api';
 import {
@@ -223,11 +226,41 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({ data, selected }: N
           {m && (
             <button
               type="button"
+              title={ui('放大预览')}
               aria-label={ui('{code} 放大预览', { code: n.humanCode })}
               onClick={() => d.view(n.id, r?.id ?? null, mid)}
             >
               <Maximize2 size={12} />
             </button>
+          )}
+          {isGen && r && m && !d.issue && (
+            <>
+              <ResultFileButton
+                g={g}
+                nodeId={n.id}
+                resultId={r.id}
+                mediaVersionId={mid}
+                action="save-as"
+                icon={<Download size={12} />}
+                iconOnly
+                title={isVideo ? ui('另存视频') : ui('另存图片')}
+                ariaLabel={ui('{code} 另存文件', { code: n.humanCode })}
+                onSuccess={v => d.notify?.(ui('已保存：{name}', { name: v.fileName }))}
+                onError={msg => d.notify?.(msg, true)}
+              />
+              <ResultFileButton
+                g={g}
+                nodeId={n.id}
+                resultId={r.id}
+                mediaVersionId={mid}
+                action="reveal"
+                icon={<FolderOpen size={12} />}
+                iconOnly
+                title={ui('打开文件位置')}
+                ariaLabel={ui('{code} 打开文件位置', { code: n.humanCode })}
+                onError={msg => d.notify?.(msg, true)}
+              />
+            </>
           )}
           <button
             type="button"

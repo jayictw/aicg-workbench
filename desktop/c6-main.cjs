@@ -324,7 +324,19 @@ if(host.strictMerge)host.strictMerge.notify=()=>notifyAgent(true);
  handle('canvas:strict-merge-reveal',r=>{s.core.exact(r,['id']);return host.strictMerge.reveal(r.id,target=>shell.showItemInFolder(target));});
  handle('canvas:strict-merge-save',r=>{s.core.exact(r,['id']);return host.strictMerge.saveAs(r.id,{protectedRoots:host.options.libraryPersistence.protectedRoots,chooseSave:files.chooseSave});},true);
  const taskVideoOrder=new(require('./task-video-order.cjs').TaskVideoOrder)(()=>s);handle('canvas:task-video-order',r=>taskVideoOrder.read(r));
-const resultFiles=new(require('./result-files.cjs').ResultFiles)(()=>s,{showItem:target=>shell.showItemInFolder(target)});handle('result:reveal',r=>resultFiles.reveal(r));
+const resultProtectedRoots=()=>host?.options?.libraryPersistence?.protectedRoots??[];
+const chooseResultSave=async({defaultName,ext,mediaType})=>{
+ const cleanExt=String(ext||'.png').replace(/^\./,'').toLowerCase();
+ const filterExts=cleanExt==='jpg'?['jpg','jpeg']:[cleanExt];
+ const title=uiDisplay.text(mediaType==='video'?'另存视频':'另存图片');
+ const filterName=uiDisplay.text(mediaType==='video'?'视频文件':'图片文件');
+ const opts={title,defaultPath:defaultName,filters:[{name:`${filterName} (${filterExts.map(x=>'.'+x).join(', ')})`,extensions:filterExts}],properties:['showOverwriteConfirmation']};
+ if(qa&&!qaNativeDialogs){const queue=path.join(HOME_ROOT,'qa-save-dialog.json');try{const chosen=JSON.parse(await fs.readFile(queue,'utf8'));await fs.unlink(queue);if(chosen.canceled)return {canceled:true};const real=path.resolve(chosen.filePath),allowed=path.resolve(HOME_ROOT,'save-as-tests');if(!real.startsWith(allowed+path.sep))throw Error('QA_DESTINATION_OUTSIDE_ISOLATED_DIRECTORY');return {canceled:false,filePath:real};}catch(e){if(e.code==='ENOENT')return {canceled:true};throw e;}}
+ return qaNativeDialogs?qaNativeDialogs.save(opts):dialog.showSaveDialog(win,opts);
+};
+const resultFiles=new(require('./result-files.cjs').ResultFiles)(()=>s,{exportRoot:path.join(HOME_ROOT,'exports'),protectedRoots:resultProtectedRoots(),chooseSave:chooseResultSave,showItem:target=>shell.showItemInFolder(target)});
+handle('result:reveal',r=>{resultFiles.protectedRoots=require('./protected-roots.cjs').normalizeRoots(resultProtectedRoots());return resultFiles.reveal(r);});
+handle('result:save-as',r=>{resultFiles.protectedRoots=require('./protected-roots.cjs').normalizeRoots(resultProtectedRoots());return resultFiles.saveAs(r);});
 handle('composition:start',r=>{if(viewDraft)throw error('DRAFT_UNCOMMITTED','請先套用或取消裁切草稿');return s.composeStart(r,{guard:agentCalls.getStore()?.guard});},true);handle('composition:recover',id=>s.recoverComposition(id),true);const fileRequest=r=>{s.core.exact(r,['nodeId','versionId','confirmation']);if(r.confirmation!=='trusted-composition-file-click/1')throw error('COMPOSITION_FILE_CLICK_REQUIRED','請在成片節點按另存或開啟位置');return {nodeId:r.nodeId,versionId:r.versionId};};handle('composition:save-as',r=>files.saveAs(fileRequest(r)),true);handle('composition:reveal',r=>files.reveal(fileRequest(r)),true);
 handle('c5:start',r=>{if(viewDraft)throw error('DRAFT_UNCOMMITTED','請先套用裁切／文字草稿');return s.renderer.start(r);},true);handle('c5:status',()=>s.renderer.list());handle('c5:cancel',id=>s.renderer.cancel(id));
 handle('canvas:video-lock-status',()=>s?s.videoLockStatus():{locked:false});handle('canvas:video-lock-recover',async request=>{const result=await require('./c6-lock-recovery.cjs').recover({request,service:s,hasDraft:()=>viewDraft,agent,notify:()=>notifyAgent(true),afterRecovery:async()=>{agent=new(require('./snapshot-connection.cjs').SnapshotConnection)(s,canvasContext,notifyAgent,{appRun:collaborationRun});files=await makeFiles();s.files=files;workbenchControl?.protectAgent(agent);await workbenchControl?.open();}});return {...result,state:providerRead()};},true);
