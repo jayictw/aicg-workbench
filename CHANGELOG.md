@@ -2,6 +2,14 @@
 
 All notable changes to AICG Workbench. Releases are published as GitHub pre-releases; Windows and macOS packages are unsigned open-source builds.
 
+## [v1.2.3] — 2026-12-08
+
+Platforms: Windows x64 · macOS Apple Silicon `arm64` + Intel `x64`.
+
+- **Readable image/video export & "Show in Folder" fix.** Added trusted-click `Save Image As…` / `Save Video As…` (`result:save-as`) with node-named filenames, matching extensions (`.png`/`.jpg`/`.webp`/`.mp4`) and SHA-256 verification. Fixed `Show in Folder` (`result:reveal`) so it never exposes internal `media/<sha256>.bin` blobs — it locates your saved copy or materializes a readable named file under `exports/<project>/` before opening Explorer/Finder.
+- **Direct access from cards & version history.** Added quick `Save As` and `Show in Folder` actions directly on the selected task card's floating toolbar and in the right-side Versions drawer, alongside the lightbox modal.
+- **Aspect-preserving media lightbox & clear output workflow state.** Fixed image stretching and unwanted scrollbars in the media preview modal (`object-fit: contain`, responsive viewport bounds, resolution/format badge). Separated file export from workflow output selection: `Set as Active Output` / `Active Output` now clearly indicates downstream graph wiring and updates in-place without closing the preview modal.
+
 ## [v1.2.2] — 2026-12-05
 
 Platforms: Windows x64 · macOS Apple Silicon `arm64` + Intel `x64`.
