@@ -79,6 +79,10 @@ import {
 } from '../shared/quick-actions.mjs';
 import { disabled as disabledShortcuts, actionForEvent } from '../shared/shortcuts.mjs';
 import { historyTarget } from '../shared/history-actions.mjs';
+import {
+  shouldClearCommandIdAfterRejection,
+  mergePendingGenerations
+} from './command-guard';
 
 import {
   clearTaskDrafts,
@@ -432,7 +436,8 @@ export function App() {
   }, [selection]);
 
   const apply = useCallback(
-    (s: Any) => {
+    (rawState: Any) => {
+      const s = mergePendingGenerations(rawState, current.current);
       if (
         !s.contextChanged &&
         s.graph &&
@@ -463,6 +468,7 @@ export function App() {
         setInline(null);
         setCompositionDraftNode(null);
         setAgentHubOpen(false);
+        commandId.current = null;
         cardDrafts.current.clear();
         clearTaskDrafts();
         draft.current = false;
@@ -731,7 +737,7 @@ export function App() {
           return response.value;
         }
         const old = await unwrap(api.queryCommand(id)).catch(() => ({ status: 'unknown' }));
-        if (['applied', 'rejected'].includes(old.status)) commandId.current = null;
+        if (shouldClearCommandIdAfterRejection(old.status)) commandId.current = null;
         if (response.error.code === 'REVISION_CONFLICT') {
           applyRef.current(await unwrap(api.read()));
         }
