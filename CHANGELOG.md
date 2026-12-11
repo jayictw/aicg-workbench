@@ -2,6 +2,13 @@
 
 All notable changes to AICG Workbench. Releases are published as GitHub pre-releases; Windows and macOS packages are unsigned open-source builds.
 
+## [v1.2.4] — 2026-12-11
+
+Platforms: Windows x64 · macOS Apple Silicon `arm64` + Intel `x64`.
+
+- **Fixed ghost "Generating new version" badges across cached provider runners.** Bound each `api-ui:submit` invocation's active `context.owner` via `AsyncLocalStorage` (`submitOwners`) so cached provider runners (Gemini, OpenAI/SD WebUI, Kling, Wan, xAI, MiniMax, BFL, Runway) never attribute a new node's generation to the first node that created the runner or leave stale `submitting` entries until TTL expiry. Also cleared stale `pendingGenerations` on terminal `api-ui:recover` scope/missing errors and enriched `canvas:command`, `canvas:save`, `canvas:confirm-import`, and `workspace:change` state snapshots with `providerRead()`.
+- **Fixed permanent `COMMAND_UNCERTAIN` / `APPLY_FAILED` canvas write deadlock.** Cleared renderer `commandId.current` when `api.command()` returns a definitive structured `{ ok: false }` pre-command rejection (`queryCommand` returns `not-found`, e.g. `HOST_BUSY` during an active provider request) and on `contextChanged` project switches across both UI v2 and legacy UI, preventing a single busy click from locking the entire session until restart.
+
 ## [v1.2.3] — 2026-12-08
 
 Platforms: Windows x64 · macOS Apple Silicon `arm64` + Intel `x64`.
