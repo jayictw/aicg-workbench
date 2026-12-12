@@ -95,7 +95,7 @@ function makeGeminiChange() {
 }
 
 function buildActualSubmitHarness({ request }) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'aicg-v124-pending-'));
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aicg-v124-pending-')));
   const ui = new ApiUiService(path.join(base, 'ui.json'));
   ui.saveFromUi({ expectedRevision: 0, change: makeGeminiChange() });
 
